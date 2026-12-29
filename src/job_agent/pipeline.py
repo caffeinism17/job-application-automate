@@ -177,7 +177,6 @@ def run_vector_db_action(
         resume_dir=settings.resume_dir,
         gdrive_service_account_json=settings.gdrive_service_account_json,
         gdrive_folder_id=settings.gdrive_folder_id,
-        gdrive_resume_file_id=settings.gdrive_resume_file_id,
         rebuild=rebuild,
     )
 

@@ -60,52 +60,6 @@ def test_gdrive_google_doc_export_markdown_and_plain_fallback(httpx_mock) -> Non
     assert meta["doc_category"] == "resume"
 
 
-def test_gdrive_resume_incremental_sync_skips_unchanged(tmp_path, httpx_mock) -> None:
-    file_id = "md456"
-    # Metadata fetched on both runs; ?alt=media only downloaded on the first run!
-    for _ in range(2):
-        httpx_mock.add_response(
-            url=f"https://www.googleapis.com/drive/v3/files/{file_id}?fields=id%2Cname%2CmimeType%2CmodifiedTime%2Cmd5Checksum",
-            json={
-                "id": file_id,
-                "name": "resume.md",
-                "mimeType": "text/markdown",
-                "modifiedTime": "2026-12-01T00:00:00Z",
-            },
-        )
-    httpx_mock.add_response(
-        url=f"https://www.googleapis.com/drive/v3/files/{file_id}?alt=media",
-        text="# Summary\nAI Application Engineer in Singapore using Gemini and Pinecone.",
-    )
-
-    store = SQLiteVectorStore(tmp_path / "state.db")
-    embedder = FakeEmbedder()
-
-    res1 = ingest_resume(
-        store=store,
-        embedder=embedder,
-        resume_dir=tmp_path,
-        gdrive_service_account_json='{"type":"service_account"}',
-        gdrive_resume_file_id=file_id,
-        gdrive_access_token="fake-token",
-    )
-    assert res1.indexed == 1
-    assert res1.skipped_unchanged == 0
-
-    res2 = ingest_resume(
-        store=store,
-        embedder=embedder,
-        resume_dir=tmp_path,
-        gdrive_service_account_json='{"type":"service_account"}',
-        gdrive_resume_file_id=file_id,
-        gdrive_access_token="fake-token",
-    )
-    assert res2.indexed == 0
-    assert res2.skipped_unchanged == 1
-    assert store.get_stats().namespaces[NAMESPACE_RESUME] >= 1
-    store.close()
-
-
 def test_gdrive_folder_recursive_ingest_incremental_and_prune(
     tmp_path, httpx_mock, monkeypatch
 ) -> None:
@@ -296,16 +250,8 @@ def test_gdrive_folder_recursive_ingest_incremental_and_prune(
     store.close()
 
 
-def test_gdrive_folder_id_in_resume_file_id_autodetects_folder(tmp_path, httpx_mock) -> None:
-    folder_id = "auto-folder"
-    httpx_mock.add_response(
-        url=f"https://www.googleapis.com/drive/v3/files/{folder_id}?fields=id%2Cname%2CmimeType%2CmodifiedTime%2Cmd5Checksum",
-        json={
-            "id": folder_id,
-            "name": "Career Docs",
-            "mimeType": "application/vnd.google-apps.folder",
-        },
-    )
+def test_gdrive_folder_google_slides_export(tmp_path, httpx_mock) -> None:
+    folder_id = "slides-folder"
     httpx_mock.add_response(
         url=_drive_list_url(folder_id),
         json={
@@ -331,7 +277,7 @@ def test_gdrive_folder_id_in_resume_file_id_autodetects_folder(tmp_path, httpx_m
         embedder=embedder,
         resume_dir=tmp_path,
         gdrive_service_account_json='{"type":"service_account"}',
-        gdrive_resume_file_id=folder_id,
+        gdrive_folder_id=folder_id,
         gdrive_access_token="fake-token",
     )
     assert res.scanned == 1

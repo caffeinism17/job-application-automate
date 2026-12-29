@@ -121,7 +121,6 @@ In **Settings → Secrets and variables → Actions**:
 | `PINECONE_API_KEY` | Secret | Yes | Pinecone Serverless vector store |
 | `GDRIVE_SERVICE_ACCOUNT_JSON` | Secret | For WF1 | Service Account JSON (read-only access to shared folder) |
 | `GDRIVE_FOLDER_ID` | Secret | For WF1 | Google Drive folder ID (resume, cover letter, portfolio PDFs) |
-| `GDRIVE_RESUME_FILE_ID` | Secret | Optional | Single-file fallback if `GDRIVE_FOLDER_ID` is not set |
 | `GITHUB_USERNAME` | Variable | Optional | Defaults to repository owner |
 | `PINECONE_INDEX_NAME` | Variable | Optional | Defaults to `job-agent` |
 | `TARGET_ISSUES_REPO` | Variable | Optional | Defaults to this repo (Public Demo Mode); set to `owner/private-repo` to keep Issues private |

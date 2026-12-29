@@ -36,7 +36,6 @@ jobs:
       PINECONE_REGION: us-east-1
       GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
       GDRIVE_FOLDER_ID: ${{ secrets.GDRIVE_FOLDER_ID }}
-      GDRIVE_RESUME_FILE_ID: ${{ secrets.GDRIVE_RESUME_FILE_ID }}
       GITHUB_TOKEN: ${{ github.token }}
       GITHUB_USERNAME: ${{ vars.GITHUB_USERNAME || github.repository_owner }}
       GITHUB_REPOSITORY: ${{ github.repository }}

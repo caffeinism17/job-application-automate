@@ -123,10 +123,9 @@ class AppSettings(BaseSettings):
     pinecone_region: str = "us-east-1"
     local_state_db: Path = Path(".state/state.db")
 
-    # Google Drive Personal Docs Ingestion (Folder preferred; single file ID fallback)
+    # Google Drive Personal Docs Ingestion (Folder)
     gdrive_service_account_json: str = ""
     gdrive_folder_id: str = ""
-    gdrive_resume_file_id: str = ""
 
     # GitHub
     github_token: str = ""
@@ -176,7 +175,4 @@ class AppSettings(BaseSettings):
         return self.github_token.strip()
 
     def has_gdrive_config(self) -> bool:
-        return bool(
-            self.gdrive_service_account_json.strip()
-            and (self.gdrive_folder_id.strip() or self.gdrive_resume_file_id.strip())
-        )
+        return bool(self.gdrive_service_account_json.strip() and self.gdrive_folder_id.strip())

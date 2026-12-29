@@ -276,7 +276,6 @@ def _ingest_gdrive_documents(
     embedder: EmbeddingProvider,
     service_account_json: str,
     folder_id: str,
-    file_id: str,
     rebuild: bool,
     http_client: httpx.Client | None,
     access_token: str | None,
@@ -288,36 +287,12 @@ def _ingest_gdrive_documents(
     client = http_client or httpx.Client(timeout=30.0)
 
     try:
-        if folder_id.strip():
-            logger.info("Listing Google Drive folder '%s'...", folder_id.strip())
-            file_metas = list_gdrive_folder_files(
-                folder_id=folder_id.strip(),
-                client=client,
-                headers=headers,
-            )
-        else:
-            target_id = file_id.strip()
-            meta_resp = client.get(
-                f"{_DRIVE_API_BASE}/files/{target_id}",
-                params={"fields": "id,name,mimeType,modifiedTime,md5Checksum"},
-                headers=headers,
-            )
-            meta_resp.raise_for_status()
-            meta = meta_resp.json()
-            meta.setdefault("id", target_id)
-            if str(meta.get("mimeType") or "") == _GOOGLE_FOLDER_MIME:
-                logger.info(
-                    "ID '%s' is a Google Drive folder; listing all supported files recursively.",
-                    target_id,
-                )
-                file_metas = list_gdrive_folder_files(
-                    folder_id=target_id,
-                    client=client,
-                    headers=headers,
-                )
-            else:
-                meta["folder_path"] = ""
-                file_metas = [meta]
+        logger.info("Listing Google Drive folder '%s'...", folder_id.strip())
+        file_metas = list_gdrive_folder_files(
+            folder_id=folder_id.strip(),
+            client=client,
+            headers=headers,
+        )
 
         result.scanned = len(file_metas)
         active_ids: set[str] = set()
@@ -400,21 +375,17 @@ def ingest_resume(
     resume_dir: Path,
     gdrive_service_account_json: str = "",
     gdrive_folder_id: str = "",
-    gdrive_resume_file_id: str = "",
     rebuild: bool = False,
     http_client: httpx.Client | None = None,
     gdrive_access_token: str | None = None,
 ) -> IngestResult:
-    """Incrementally ingest personal docs from a Google Drive folder (preferred), single Drive file, or local dir."""
-    if gdrive_service_account_json.strip() and (
-        gdrive_folder_id.strip() or gdrive_resume_file_id.strip()
-    ):
+    """Incrementally ingest personal docs from a Google Drive folder (preferred) or local dir."""
+    if gdrive_service_account_json.strip() and gdrive_folder_id.strip():
         return _ingest_gdrive_documents(
             store=store,
             embedder=embedder,
             service_account_json=gdrive_service_account_json,
             folder_id=gdrive_folder_id,
-            file_id=gdrive_resume_file_id,
             rebuild=rebuild,
             http_client=http_client,
             access_token=gdrive_access_token,
@@ -425,8 +396,8 @@ def ingest_resume(
     docs = load_local_resumes(resume_dir)
     if not docs:
         result.errors.append(
-            "No resume source configured: set GDRIVE_SERVICE_ACCOUNT_JSON and "
-            "GDRIVE_FOLDER_ID (or GDRIVE_RESUME_FILE_ID, or place local docs in profile/resume/)."
+            "No personal docs source configured: set GDRIVE_SERVICE_ACCOUNT_JSON and "
+            "GDRIVE_FOLDER_ID (or place local docs in profile/resume/)."
         )
         return result
 
