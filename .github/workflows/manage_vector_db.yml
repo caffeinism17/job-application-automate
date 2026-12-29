@@ -1,0 +1,77 @@
+name: Vector DB Manager
+
+on:
+  schedule:
+    # Weekly on Sunday at 08:00 SGT (00:00 UTC)
+    - cron: "0 0 * * 0"
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Vector DB operation to run"
+        required: true
+        default: "sync"
+        type: choice
+        options:
+          - sync
+          - rebuild
+          - stats
+          - reset_seen_jobs
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vector-db-manager
+  cancel-in-progress: false
+
+jobs:
+  manage-vectordb:
+    runs-on: ubuntu-latest
+    env:
+      VECTOR_BACKEND: pinecone
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      PINECONE_API_KEY: ${{ secrets.PINECONE_API_KEY }}
+      PINECONE_INDEX_NAME: ${{ vars.PINECONE_INDEX_NAME || 'job-agent' }}
+      PINECONE_CLOUD: aws
+      PINECONE_REGION: us-east-1
+      GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
+      GDRIVE_RESUME_FILE_ID: ${{ secrets.GDRIVE_RESUME_FILE_ID }}
+      GITHUB_TOKEN: ${{ github.token }}
+      GITHUB_USERNAME: ${{ vars.GITHUB_USERNAME || github.repository_owner }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv and Python 3.12
+        uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --frozen --no-dev
+
+      - name: Run Vector DB action
+        env:
+          ACTION: ${{ inputs.action || 'sync' }}
+        run: |
+          case "$ACTION" in
+            sync)
+              uv run job-agent vectordb sync
+              ;;
+            rebuild)
+              uv run job-agent vectordb sync --rebuild
+              ;;
+            stats)
+              uv run job-agent vectordb stats
+              ;;
+            reset_seen_jobs)
+              uv run job-agent vectordb reset-seen-jobs
+              ;;
+            *)
+              echo "Unsupported action: $ACTION" >&2
+              exit 1
+              ;;
+          esac

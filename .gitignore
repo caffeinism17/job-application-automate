@@ -1,0 +1,28 @@
+# Virtual environments & caches
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+dist/
+build/
+*.egg-info/
+
+# Local state & secrets
+.state/
+.env
+.env.*
+!.env.example
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Keep any local personal resumes out of the public repository
+profile/resume/
+
+# OS files
+.DS_Store
+Thumbs.db

@@ -1,0 +1,84 @@
+candidate:
+  name: "Candidate"
+  location: "Singapore"
+  target_roles:
+    - "Software Engineer"
+    - "AI Application Engineer"
+    - "AI Engineer"
+    - "LLM Engineer"
+    - "Backend Engineer"
+    - "Full Stack Engineer"
+    - "Machine Learning Engineer"
+
+filters:
+  location_keywords:
+    - "singapore"
+    - ", sg"
+    - "(sg)"
+    - "sg -"
+    - "apac - singapore"
+  include_title_keywords:
+    - "software engineer"
+    - "software developer"
+    - "ai engineer"
+    - "ai application engineer"
+    - "applied ai"
+    - "llm"
+    - "genai"
+    - "generative ai"
+    - "agentic"
+    - "machine learning"
+    - "ml engineer"
+    - "nlp"
+    - "backend"
+    - "back-end"
+    - "full stack"
+    - "full-stack"
+    - "fullstack"
+    - "platform engineer"
+    - "forward deployed"
+    - "solutions engineer"
+    - "python engineer"
+    - "rag"
+  exclude_title_keywords:
+    - "intern"
+    - "internship"
+    - "director"
+    - "vp "
+    - "vice president"
+    - "chief "
+    - "head of sales"
+    - "recruiter"
+    - "account executive"
+    - "customer success"
+    - "sales manager"
+    - "hr "
+    - "human resources"
+    - "finance manager"
+    - "legal counsel"
+  exclude_companies: []
+  min_monthly_salary_sgd: null
+  # false: include SG roles and attach flag:sc-pr-only / flag:no-sponsorship labels
+  # true: automatically filter out roles requiring SC/PR or stating no sponsorship
+  require_sponsorship: false
+  posted_within_days: 7
+
+scoring:
+  min_rag_similarity: 0.35
+  min_llm_score: 70
+  high_match_score: 85
+  max_issues_per_run: 10
+  max_llm_evals_per_run: 40
+  top_k_resume: 6
+  top_k_github: 6
+  pinecone_fetch_k: 20
+
+github_showcase:
+  # Leave empty to infer from GITHUB_USERNAME or GITHUB_REPOSITORY owner
+  username: ""
+  include_repos: []
+  exclude_repos: []
+  include_forks: false
+  include_archived: false
+  max_repos: 30
+  generate_repo_summaries: false

@@ -1,0 +1,187 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+from job_agent.agent.filters import apply_hard_filters, detect_work_auth_flag
+from job_agent.config import ATSSourceConfig, MCFSourceConfig, PreferencesConfig
+from job_agent.models import JobPosting
+from job_agent.sources.ats import ATSSource
+from job_agent.sources.base import make_dedup_key
+from job_agent.sources.mcf import MyCareersFutureSource
+
+
+def _job(**overrides) -> JobPosting:
+    now = datetime.now(UTC)
+    defaults = {
+        "job_uid": "mcf:1",
+        "source": "mcf",
+        "source_job_id": "1",
+        "company": "FinStack SG",
+        "title": "AI Application Engineer",
+        "location": "Singapore",
+        "description": "Build LLM and RAG systems in Python.",
+        "apply_url": "https://example.com/1",
+        "salary_min_sgd": 8000,
+        "posted_at": now - timedelta(days=1),
+        "dedup_key": make_dedup_key("FinStack SG", "AI Application Engineer"),
+    }
+    defaults.update(overrides)
+    return JobPosting(**defaults)
+
+
+def test_work_auth_detection_and_flag_vs_drop() -> None:
+    assert detect_work_auth_flag("Only Singapore Citizens and PR need apply") == "sc_pr_only"
+    assert detect_work_auth_flag("Candidates must pass G50 security clearance") == "sc_pr_only"
+    assert detect_work_auth_flag("Unable to sponsor EP or work pass") == "no_sponsorship"
+    assert detect_work_auth_flag("Open to global applicants") == "none"
+
+    jobs = [
+        _job(job_uid="1", description="Singapore Citizen only role."),
+        _job(job_uid="2", description="No visa sponsorship available."),
+        _job(job_uid="3", description="Global role in Singapore."),
+        _job(job_uid="4", location="London, UK"),
+        _job(job_uid="5", title="Software Engineering Intern"),
+        _job(job_uid="6", salary_min_sgd=4000),
+    ]
+
+    prefs = PreferencesConfig()
+    prefs.filters.min_monthly_salary_sgd = 6000
+    prefs.filters.require_sponsorship = False
+
+    kept, dropped = apply_hard_filters(jobs, prefs)
+    assert [j.job_uid for j in kept] == ["1", "2", "3"]
+    assert [j.work_auth_flag for j in kept] == ["sc_pr_only", "no_sponsorship", "none"]
+    reasons = {j.job_uid: r for j, r in dropped}
+    assert reasons == {
+        "4": "non_singapore",
+        "5": "excluded_title",
+        "6": "below_salary",
+    }
+
+    # Turning require_sponsorship=True converts flags into hard drops.
+    prefs.filters.require_sponsorship = True
+    kept2, dropped2 = apply_hard_filters(jobs, prefs)
+    assert [j.job_uid for j in kept2] == ["3"]
+    reasons2 = {j.job_uid: r for j, r in dropped2}
+    assert reasons2["1"] == "work_auth_sc_pr_only"
+    assert reasons2["2"] == "work_auth_no_sponsorship"
+
+
+def test_mcf_source_parses_jobs_and_fetches_detail_when_needed(httpx_mock) -> None:
+    httpx_mock.add_response(
+        url="https://api.mycareersfuture.gov.sg/v2/jobs?search=ai+engineer&limit=100&page=0",
+        json={
+            "results": [
+                {
+                    "uuid": "abc-123",
+                    "title": "AI Engineer",
+                    "description": "<p>Short</p>",
+                    "postedCompany": {"name": "TechSG Pte Ltd"},
+                    "salary": {
+                        "minimum": 7000,
+                        "maximum": 11000,
+                        "type": {"salaryType": "Monthly"},
+                    },
+                    "employmentTypes": [{"employmentType": "Full Time"}],
+                    "skills": [{"skill": "Python"}, {"skill": "RAG"}],
+                    "address": {"districts": [{"location": "Marina Bay"}]},
+                    "metadata": {"newPostingDate": "2026-12-27"},
+                }
+            ]
+        },
+    )
+    httpx_mock.add_response(
+        url="https://api.mycareersfuture.gov.sg/v2/jobs/abc-123",
+        json={
+            "description": "<p>Full description about building RAG &amp; LLM apps in Singapore.</p>"
+        },
+    )
+
+    src = MyCareersFutureSource(
+        MCFSourceConfig(enabled=True, queries=["ai engineer"], max_pages_per_query=1),
+        delay_seconds=0.0,
+    )
+    jobs = src.fetch()
+    assert len(jobs) == 1
+    assert jobs[0].job_uid == "mcf:abc-123"
+    assert jobs[0].salary_min_sgd == 7000
+    assert "RAG & LLM" in jobs[0].description
+    assert jobs[0].skills == ["Python", "RAG"]
+
+
+def test_ats_source_filters_sg_and_survives_404(httpx_mock) -> None:
+    httpx_mock.add_response(
+        url="https://boards-api.greenhouse.io/v1/boards/stripe/jobs?content=true",
+        json={
+            "jobs": [
+                {
+                    "id": 101,
+                    "title": "Software Engineer, AI Platform",
+                    "location": {"name": "Singapore"},
+                    "absolute_url": "https://stripe.com/jobs/101",
+                    "content": "<p>Build AI services in SG.</p>",
+                    "updated_at": "2026-12-26T10:00:00Z",
+                },
+                {
+                    "id": 102,
+                    "title": "Software Engineer",
+                    "location": {"name": "Dublin, Ireland"},
+                    "absolute_url": "https://stripe.com/jobs/102",
+                    "content": "<p>EU role.</p>",
+                },
+            ]
+        },
+    )
+    httpx_mock.add_response(
+        url="https://boards-api.greenhouse.io/v1/boards/missing-co/jobs?content=true",
+        status_code=404,
+    )
+    httpx_mock.add_response(
+        url="https://api.lever.co/v0/postings/grab?mode=json",
+        json=[
+            {
+                "id": "lever-1",
+                "text": "Senior Backend Engineer",
+                "categories": {"location": "Singapore", "commitment": "Full-time"},
+                "descriptionPlain": "Build scalable backend APIs in Go/Python.",
+                "applyUrl": "https://jobs.lever.co/grab/lever-1/apply",
+                "createdAt": 1766700000000,
+            }
+        ],
+    )
+    httpx_mock.add_response(
+        url="https://api.ashbyhq.com/posting-api/job-board/openai?includeCompensation=true",
+        json={
+            "jobs": [
+                {
+                    "id": "ashby-1",
+                    "title": "Forward Deployed AI Engineer",
+                    "location": "APAC",
+                    "secondaryLocations": [
+                        {
+                            "location": "Singapore",
+                            "address": {"addressCountry": "Singapore"},
+                        }
+                    ],
+                    "descriptionPlain": "Partner with SG enterprises on LLM apps.",
+                    "applyUrl": "https://jobs.ashbyhq.com/openai/ashby-1",
+                    "publishedAt": "2026-12-27T08:00:00Z",
+                }
+            ]
+        },
+    )
+
+    src = ATSSource(
+        ATSSourceConfig(
+            enabled=True,
+            greenhouse=["stripe", "missing-co"],
+            lever=["grab"],
+            ashby=["openai"],
+        )
+    )
+    jobs = src.fetch()
+    assert {j.job_uid for j in jobs} == {
+        "ats:greenhouse:stripe:101",
+        "ats:lever:grab:lever-1",
+        "ats:ashby:openai:ashby-1",
+    }

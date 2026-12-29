@@ -1,0 +1,52 @@
+mycareersfuture:
+  enabled: true
+  queries:
+    - "software engineer"
+    - "ai engineer"
+    - "ai application engineer"
+    - "llm engineer"
+    - "machine learning engineer"
+    - "backend engineer"
+    - "full stack engineer"
+  max_pages_per_query: 2
+  limit_per_page: 100
+
+ats:
+  enabled: true
+  greenhouse:
+    - "stripe"
+    - "wise"
+    - "airwallex"
+    - "coinbase"
+    - "datadog"
+    - "cloudflare"
+    - "mongodb"
+    - "figma"
+    - "anthropic"
+    - "scaleai"
+    - "databricks"
+    - "okx"
+  lever:
+    - "grab"
+    - "palantir"
+    - "shopback"
+    - "endowus"
+  ashby:
+    - "openai"
+    - "perplexity"
+    - "vercel"
+    - "cohere"
+    - "linear"
+    - "ramp"
+
+jobspy:
+  enabled: true
+  sites:
+    - "indeed"
+    - "linkedin"
+  search_terms:
+    - "AI Application Engineer"
+    - "Software Engineer AI"
+    - "Software Engineer"
+  hours_old: 48
+  results_wanted: 20

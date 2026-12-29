@@ -1,0 +1,89 @@
+name: Daily SG Job Hunter
+
+on:
+  schedule:
+    # Daily at 08:30 SGT (00:30 UTC)
+    - cron: "30 0 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Preview packets without opening GitHub Issues or updating seen_jobs"
+        required: false
+        default: false
+        type: boolean
+      max_issues:
+        description: "Max matched job Issues to publish this run"
+        required: false
+        default: "10"
+        type: string
+      min_score:
+        description: "Minimum Gemini match score (0-100)"
+        required: false
+        default: "70"
+        type: string
+      skip_jobspy:
+        description: "Skip best-effort LinkedIn/Indeed JobSpy scraping"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: daily-sg-job-hunter
+  cancel-in-progress: false
+
+jobs:
+  hunt-sg-jobs:
+    runs-on: ubuntu-latest
+    env:
+      VECTOR_BACKEND: pinecone
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      PINECONE_API_KEY: ${{ secrets.PINECONE_API_KEY }}
+      PINECONE_INDEX_NAME: ${{ vars.PINECONE_INDEX_NAME || 'job-agent' }}
+      PINECONE_CLOUD: aws
+      PINECONE_REGION: us-east-1
+      GITHUB_TOKEN: ${{ github.token }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+      TARGET_ISSUES_REPO: ${{ vars.TARGET_ISSUES_REPO || '' }}
+      TARGET_ISSUES_TOKEN: ${{ secrets.TARGET_ISSUES_TOKEN || '' }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv and Python 3.12
+        uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install dependencies (with optional JobSpy)
+        run: |
+          uv sync --frozen --no-dev --extra jobspy || uv sync --frozen --no-dev
+
+      - name: Run SG Job Hunter pipeline
+        env:
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
+          MAX_ISSUES: ${{ inputs.max_issues || '10' }}
+          MIN_SCORE: ${{ inputs.min_score || '70' }}
+          SKIP_JOBSPY: ${{ inputs.skip_jobspy || 'false' }}
+        run: |
+          ARGS=("--max-issues" "$MAX_ISSUES" "--min-score" "$MIN_SCORE")
+          if [ "$DRY_RUN" = "true" ]; then
+            ARGS+=("--dry-run")
+          fi
+          if [ "$SKIP_JOBSPY" = "true" ]; then
+            ARGS+=("--skip-jobspy")
+          fi
+          uv run job-agent run "${ARGS[@]}"
+
+      - name: Upload dry-run packets artifact
+        if: inputs.dry_run == true
+        uses: actions/upload-artifact@v4
+        with:
+          name: dry-run-job-packets
+          path: .state/dry_run/
+          if-no-files-found: ignore
