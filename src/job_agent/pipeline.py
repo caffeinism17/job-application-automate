@@ -66,15 +66,24 @@ def _format_vectordb_summary(
     action: str,
     stats: IndexStats,
     results: list[IngestResult] | None = None,
+    cleared_non_published_seen: int = 0,
 ) -> str:
     lines = [
         f"## Vector DB Manager — `{action}`",
         f"- **Backend:** `{stats.backend}`",
         f"- **Total vectors:** `{stats.total_vectors}`",
-        "",
-        "| Namespace | Vectors |",
-        "| :--- | :---: |",
     ]
+    if cleared_non_published_seen > 0:
+        lines.append(
+            f"- **Non-published `seen_jobs` cleared for re-scoring:** `{cleared_non_published_seen}`"
+        )
+    lines.extend(
+        [
+            "",
+            "| Namespace | Vectors |",
+            "| :--- | :---: |",
+        ]
+    )
     for ns, count in stats.namespaces.items():
         lines.append(f"| `{ns}` | {count} |")
 
@@ -191,8 +200,20 @@ def run_vector_db_action(
     repo_result = gh_ingester.ingest(vec_store, emb, rebuild=rebuild)
 
     results = [resume_result, repo_result]
+    cleared_seen = 0
+    if rebuild or any(r.indexed > 0 or r.deleted > 0 for r in results):
+        cleared_seen = vec_store.clear_non_published_seen_jobs()
+        if cleared_seen > 0:
+            logger.info(
+                "Cleared %d non-published seen_jobs entries for re-scoring on next Job Hunt run.",
+                cleared_seen,
+            )
+
     stats = vec_store.get_stats()
-    _append_step_summary(settings, _format_vectordb_summary(action, stats, results))
+    _append_step_summary(
+        settings,
+        _format_vectordb_summary(action, stats, results, cleared_non_published_seen=cleared_seen),
+    )
     return stats, results
 
 
@@ -315,8 +336,11 @@ def run_job_hunter(
             evaluation = eval_agent.evaluate(job, chunks)
             stats.llm_evaluated += 1
             evaluated.append((job, chunks, rag_sim, evaluation))
-            seen_to_record[job.job_uid] = job
-            seen_statuses[job.job_uid] = f"score:{evaluation.overall_score}"
+            # Only cache below-threshold rejections now; shortlisted jobs are marked seen
+            # only once published so overflow / failed publishes roll over to the next run.
+            if evaluation.overall_score < effective_min_score:
+                seen_to_record[job.job_uid] = job
+                seen_statuses[job.job_uid] = f"score:{evaluation.overall_score}"
         except Exception as exc:
             msg = f"Gemini eval failed for {job.job_uid}: {exc}"
             logger.warning(msg)
@@ -368,6 +392,7 @@ def run_job_hunter(
                 )
                 match.issue_number = issue_num
                 match.issue_url = issue_url
+                seen_to_record[job.job_uid] = job
                 seen_statuses[job.job_uid] = f"published:#{issue_num}"
 
             stats.matches.append(match)
@@ -377,7 +402,8 @@ def run_job_hunter(
             logger.warning(msg)
             stats.errors.append(msg)
 
-    # Record ALL evaluated & below-RAG jobs so they are never re-evaluated on future runs.
+    # Record published & rejected (below-RAG / below-score) jobs.
+    # Shortlisted overflow and errored jobs remain eligible for the next run.
     if not dry_run and seen_to_record:
         vec_store.mark_jobs_seen(
             list(seen_to_record.values()),

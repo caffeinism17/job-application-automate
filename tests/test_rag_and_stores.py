@@ -248,6 +248,32 @@ def test_pinecone_filter_seen_jobs_chunks_fetch_batches() -> None:
     assert all(size <= 80 for size in fake_index.fetch_batch_sizes)
 
 
+def test_clear_non_published_seen_jobs_preserves_published(tmp_path) -> None:
+    pub = _sample_job(uid="ats:pub", company="Pub Corp", title="AI Engineer")
+    low = _sample_job(uid="ats:low", company="Low Corp", title="Backend Engineer")
+    below_rag = _sample_job(uid="ats:rag", company="Rag Corp", title="Full Stack Engineer")
+    statuses = {
+        pub.job_uid: "published:#1",
+        low.job_uid: "score:62",
+        below_rag.job_uid: "below_rag",
+    }
+
+    # SQLite backend
+    sqlite_store = SQLiteVectorStore(tmp_path / "state.db")
+    sqlite_store.ensure_ready()
+    sqlite_store.mark_jobs_seen([pub, low, below_rag], statuses)
+    assert sqlite_store.clear_non_published_seen_jobs() == 4
+    assert sqlite_store.filter_seen_jobs([pub, low, below_rag]) == {pub.job_uid}
+    sqlite_store.close()
+
+    # Pinecone backend
+    fake_index = FakePineconeIndex()
+    pinecone_store = PineconeVectorStore(api_key="", index=fake_index, dimension=8)
+    pinecone_store.mark_jobs_seen([pub, low, below_rag], statuses)
+    assert pinecone_store.clear_non_published_seen_jobs() == 4
+    assert pinecone_store.filter_seen_jobs([pub, low, below_rag]) == {pub.job_uid}
+
+
 def test_hybrid_retriever_balances_sources_and_rrf_boosts_keywords(tmp_path) -> None:
     store = SQLiteVectorStore(tmp_path / "state.db")
     store.ensure_ready()

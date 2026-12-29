@@ -20,7 +20,7 @@ from job_agent.models import (
     RetrievedChunk,
     ScreeningQA,
 )
-from job_agent.pipeline import run_job_hunter
+from job_agent.pipeline import run_job_hunter, run_vector_db_action
 from job_agent.publisher.github_issues import compute_labels, render_issue_body
 from job_agent.publisher.pii import scrub_pii
 from job_agent.rag.chunker import chunk_document
@@ -275,7 +275,7 @@ def test_pipeline_caps_issues_scrubs_pii_and_records_all_evaluated(tmp_path: Pat
     assert "123456" not in body
     assert summary_file.exists()
 
-    # Second run skips ALL 3 evaluated jobs (including below-threshold ats:3!).
+    # Second run skips published ats:1 and rejected ats:3, and publishes overflow ats:2.
     stats2 = run_job_hunter(
         settings,
         dry_run=False,
@@ -288,9 +288,27 @@ def test_pipeline_caps_issues_scrubs_pii_and_records_all_evaluated(tmp_path: Pat
         sources=[FakeSource(jobs)],
         publisher=publisher,
     )
-    assert stats2.skipped_seen == 3
-    assert stats2.llm_evaluated == 0
-    assert stats2.published == 0
+    assert stats2.skipped_seen == 2
+    assert stats2.llm_evaluated == 1
+    assert stats2.published == 1
+    assert [u for u, _, _ in publisher.published] == ["ats:1", "ats:2"]
+
+    # Third run skips ALL 3 jobs (2 published + 1 rejected).
+    stats3 = run_job_hunter(
+        settings,
+        dry_run=False,
+        max_issues=5,
+        min_score=70,
+        store=store,
+        embedder=embedder,
+        evaluator=FakeEvaluator({"ats:1": 91, "ats:2": 78, "ats:3": 55}),
+        packet_generator=FakePacketGenerator(),
+        sources=[FakeSource(jobs)],
+        publisher=publisher,
+    )
+    assert stats3.skipped_seen == 3
+    assert stats3.llm_evaluated == 0
+    assert stats3.published == 0
     store.close()
 
 
@@ -424,3 +442,64 @@ def test_gemini_evaluator_falls_back_on_503(monkeypatch) -> None:
     assert calls == ["gemini-3.5-flash-lite", "gemini-3.6-flash"]
     assert result.overall_score == 84
     assert result.rationale == "Fallback evaluation succeeded."
+
+
+def test_vectordb_sync_clears_non_published_seen_only_on_change(tmp_path: Path) -> None:
+    resume_dir = tmp_path / "resume"
+    resume_dir.mkdir()
+    resume_file = resume_dir / "resume.md"
+    resume_file.write_text("# Summary\nPython FastAPI developer.", encoding="utf-8")
+
+    store = SQLiteVectorStore(tmp_path / "state.db")
+    store.ensure_ready()
+    embedder = FakeEmbedder()
+    settings = AppSettings(
+        vector_backend="local",
+        local_state_db=tmp_path / "state.db",
+        resume_dir=resume_dir,
+        github_username="",
+        github_repository="",
+    )
+
+    pub = JobPosting(
+        job_uid="ats:pub",
+        source="ats",
+        source_job_id="pub",
+        company="Pub Corp",
+        title="AI Engineer",
+        location="Singapore",
+        description="Build RAG apps.",
+        apply_url="https://pub.example/1",
+        dedup_key=make_dedup_key("Pub Corp", "AI Engineer"),
+    )
+    rejected = JobPosting(
+        job_uid="ats:rej",
+        source="ats",
+        source_job_id="rej",
+        company="Rej Corp",
+        title="Software Engineer",
+        location="Singapore",
+        description="Build Python APIs.",
+        apply_url="https://rej.example/2",
+        dedup_key=make_dedup_key("Rej Corp", "Software Engineer"),
+    )
+
+    # First sync indexes resume -> clears non-published seen_jobs while preserving published:#1.
+    store.mark_jobs_seen(
+        [pub, rejected], {pub.job_uid: "published:#1", rejected.job_uid: "score:62"}
+    )
+    run_vector_db_action(settings, "sync", store=store, embedder=embedder)
+    assert store.filter_seen_jobs([pub, rejected]) == {pub.job_uid}
+
+    # No-op sync (unchanged resume) must NOT clear newly rejected jobs.
+    store.mark_jobs_seen([rejected], {rejected.job_uid: "score:64"})
+    run_vector_db_action(settings, "sync", store=store, embedder=embedder)
+    assert store.filter_seen_jobs([pub, rejected]) == {pub.job_uid, rejected.job_uid}
+
+    # Updating the resume clears non-published again while keeping published:#1.
+    resume_file.write_text(
+        "# Summary\nPython FastAPI RAG Pinecone Gemini engineer.", encoding="utf-8"
+    )
+    run_vector_db_action(settings, "sync", store=store, embedder=embedder)
+    assert store.filter_seen_jobs([pub, rejected]) == {pub.job_uid}
+    store.close()

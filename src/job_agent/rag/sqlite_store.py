@@ -269,6 +269,13 @@ class SQLiteVectorStore:
                 rows,
             )
 
+    def clear_non_published_seen_jobs(self) -> int:
+        """Delete seen_jobs entries except those already published as GitHub Issues."""
+        conn = self._connect()
+        with conn:
+            cur = conn.execute("DELETE FROM seen_jobs WHERE status NOT LIKE 'published:%'")
+        return cur.rowcount
+
     def get_stats(self) -> IndexStats:
         conn = self._connect()
         counts: dict[str, int] = {

@@ -305,6 +305,33 @@ class PineconeVectorStore:
         for i in range(0, len(records), 100):
             index.upsert(vectors=records[i : i + 100], namespace=NAMESPACE_SEEN_JOBS)
 
+    def clear_non_published_seen_jobs(self) -> int:
+        """Delete seen_jobs vectors except those already published as GitHub Issues."""
+        index = self._require_index()
+        deleted = 0
+        try:
+            for ids_batch in index.list(namespace=NAMESPACE_SEEN_JOBS):
+                all_ids = list(ids_batch)
+                for i in range(0, len(all_ids), _FETCH_BATCH_SIZE):
+                    sub_batch = all_ids[i : i + _FETCH_BATCH_SIZE]
+                    res = index.fetch(ids=sub_batch, namespace=NAMESPACE_SEEN_JOBS)
+                    found = self._extract_vectors_map(res)
+                    to_delete = [
+                        vec_id
+                        for vec_id, rec in found.items()
+                        if not str(self._extract_metadata(rec).get("status", "")).startswith(
+                            "published:"
+                        )
+                    ]
+                    if to_delete:
+                        index.delete(ids=to_delete, namespace=NAMESPACE_SEEN_JOBS)
+                        deleted += len(to_delete)
+        except Exception as exc:
+            msg = str(exc).lower()
+            if "not found" not in msg and "404" not in msg:
+                raise
+        return deleted
+
     def get_stats(self) -> IndexStats:
         index = self._require_index()
         raw = index.describe_index_stats()
