@@ -4,9 +4,9 @@ from typing import Protocol
 
 from google import genai
 from google.genai import types
-from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
+from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
-from job_agent.agent.evaluator import format_evidence_context
+from job_agent.agent.evaluator import format_evidence_context, is_retryable_gemini_error
 from job_agent.models import ApplicationPacket, JobPosting, MatchEvaluation, RetrievedChunk
 
 _WRITER_SYSTEM_PROMPT = """You are a senior engineering career advisor crafting a grounded, concise, high-signal application packet for a Singapore Software Engineer / AI Application Engineer role.
@@ -36,7 +36,7 @@ class PacketGenerator(Protocol):
 class GeminiPacketGenerator:
     """Generates tailored, strictly grounded application packets via Gemini."""
 
-    def __init__(self, api_key: str, model: str = "gemini-2.5-flash") -> None:
+    def __init__(self, api_key: str, model: str = "gemini-3.5-flash-lite") -> None:
         if not api_key:
             raise ValueError("GEMINI_API_KEY is required for GeminiPacketGenerator.")
         self.client = genai.Client(api_key=api_key)
@@ -45,7 +45,7 @@ class GeminiPacketGenerator:
     @retry(
         stop=stop_after_attempt(3),
         wait=wait_exponential(multiplier=1, min=1, max=12),
-        retry=retry_if_exception_type(Exception),
+        retry=retry_if_exception(is_retryable_gemini_error),
         reraise=True,
     )
     def generate(
@@ -76,7 +76,6 @@ class GeminiPacketGenerator:
                 system_instruction=_WRITER_SYSTEM_PROMPT,
                 response_mime_type="application/json",
                 response_schema=ApplicationPacket,
-                temperature=0.3,
             ),
         )
         if not response.text:

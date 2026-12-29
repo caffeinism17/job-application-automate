@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from job_agent.agent.evaluator import is_retryable_gemini_error
 from job_agent.config import AppSettings
 from job_agent.models import (
     ApplicationPacket,
@@ -302,3 +303,21 @@ def test_pipeline_dry_run_writes_local_markdown_without_marking_seen(tmp_path: P
     # Dry-run must NOT persist into seen_jobs.
     assert store.filter_seen_jobs([job]) == set()
     store.close()
+
+
+def test_gemini_model_defaults_and_retry_filter() -> None:
+    settings = AppSettings()
+    assert settings.gemini_eval_model == "gemini-3.5-flash-lite"
+    assert settings.gemini_writer_model == "gemini-3.5-flash-lite"
+
+    class FakeAPIError(Exception):
+        def __init__(self, code: int, message: str) -> None:
+            super().__init__(message)
+            self.code = code
+
+    assert is_retryable_gemini_error(FakeAPIError(404, "404 NOT_FOUND")) is False
+    assert is_retryable_gemini_error(FakeAPIError(400, "400 INVALID_ARGUMENT")) is False
+    assert is_retryable_gemini_error(FakeAPIError(429, "429 RESOURCE_EXHAUSTED")) is True
+    assert is_retryable_gemini_error(FakeAPIError(503, "503 UNAVAILABLE")) is True
+    assert is_retryable_gemini_error(RuntimeError("404 NOT_FOUND model missing")) is False
+    assert is_retryable_gemini_error(RuntimeError("temporary network timeout")) is True

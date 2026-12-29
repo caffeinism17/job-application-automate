@@ -87,7 +87,7 @@ flowchart TD
 - **Hybrid RAG + Multi-Stage Grounded Gemini Agent**
   - Stage 1 (`$0` LLM): O(1) `seen_jobs` lookup + SG location, recency, title, company, and salary rules + **SG Work-Auth Flagger** (`SC/PR only`, `security clearance`, `no sponsorship`) configurable in `profile/preferences.yaml`.
   - Stage 2: Dense retrieval (`gemini-embedding-001`, 768-dim) from Pinecone `resume` + `github_repos` namespaces fused with pure-Python **BM25 via Reciprocal Rank Fusion (RRF)**.
-  - Stage 3: Structured `gemini-2.5-flash` evaluation (`0–100` score, subscores, matched skills, honest gaps, recommended repos).
+  - Stage 3: Structured `gemini-3.5-flash-lite` evaluation (`0–100` score, subscores, matched skills, honest gaps, recommended repos).
   - Stage 4: Grounded application packet generator (cover letter, tailored resume summary & bullet tweaks, GitHub repo talking points, screening Q&A drafts) with citation tags and **PII scrubbing** before opening GitHub Issues.
 - **Pluggable Vector Store**
   - Production: `VECTOR_BACKEND=pinecone` (Pinecone Free Starter Serverless, `aws/us-east-1`, 3 namespaces: `resume`, `github_repos`, `seen_jobs`).

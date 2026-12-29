@@ -4,7 +4,7 @@ from typing import Protocol
 
 from google import genai
 from google.genai import types
-from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
+from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
 from job_agent.models import JobPosting, MatchEvaluation, RetrievedChunk
 
@@ -38,6 +38,23 @@ def format_evidence_context(chunks: list[RetrievedChunk]) -> str:
     return "\n\n---\n\n".join(blocks)
 
 
+def is_retryable_gemini_error(exc: BaseException) -> bool:
+    """Skip retries on non-429 4xx client errors (e.g., 400 invalid arg, 404 model not found)."""
+    code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+    if isinstance(code, int) and 400 <= code < 500 and code != 429:
+        return False
+    msg = str(exc)
+    return not any(
+        token in msg
+        for token in (
+            "400 INVALID_ARGUMENT",
+            "401 UNAUTHENTICATED",
+            "403 PERMISSION_DENIED",
+            "404 NOT_FOUND",
+        )
+    )
+
+
 class MatchEvaluator(Protocol):
     def evaluate(
         self, job: JobPosting, evidence_chunks: list[RetrievedChunk]
@@ -47,7 +64,7 @@ class MatchEvaluator(Protocol):
 class GeminiMatchEvaluator:
     """Evaluates job fit via Gemini structured JSON outputs."""
 
-    def __init__(self, api_key: str, model: str = "gemini-2.5-flash") -> None:
+    def __init__(self, api_key: str, model: str = "gemini-3.5-flash-lite") -> None:
         if not api_key:
             raise ValueError("GEMINI_API_KEY is required for GeminiMatchEvaluator.")
         self.client = genai.Client(api_key=api_key)
@@ -56,7 +73,7 @@ class GeminiMatchEvaluator:
     @retry(
         stop=stop_after_attempt(3),
         wait=wait_exponential(multiplier=1, min=1, max=12),
-        retry=retry_if_exception_type(Exception),
+        retry=retry_if_exception(is_retryable_gemini_error),
         reraise=True,
     )
     def evaluate(self, job: JobPosting, evidence_chunks: list[RetrievedChunk]) -> MatchEvaluation:
@@ -80,7 +97,6 @@ class GeminiMatchEvaluator:
                 system_instruction=_EVAL_SYSTEM_PROMPT,
                 response_mime_type="application/json",
                 response_schema=MatchEvaluation,
-                temperature=0.1,
             ),
         )
         if not response.text:

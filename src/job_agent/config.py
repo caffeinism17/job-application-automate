@@ -110,8 +110,8 @@ class AppSettings(BaseSettings):
 
     # AI & Embeddings
     gemini_api_key: str = ""
-    gemini_eval_model: str = "gemini-2.5-flash"
-    gemini_writer_model: str = "gemini-2.5-flash"
+    gemini_eval_model: str = "gemini-3.5-flash-lite"
+    gemini_writer_model: str = "gemini-3.5-flash-lite"
     gemini_embedding_model: str = "gemini-embedding-001"
     embedding_dimensions: int = 768
 
