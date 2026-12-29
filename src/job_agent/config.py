@@ -71,7 +71,7 @@ class PreferencesConfig(BaseModel):
 
 
 class MCFSourceConfig(BaseModel):
-    enabled: bool = True
+    enabled: bool = False
     queries: list[str] = Field(default_factory=lambda: ["software engineer", "ai engineer"])
     max_pages_per_query: int = 2
     limit_per_page: int = 100

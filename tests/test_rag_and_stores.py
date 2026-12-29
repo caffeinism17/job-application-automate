@@ -51,6 +51,7 @@ class FakePineconeIndex:
         self.data: dict[str, dict[str, dict[str, Any]]] = {}
         self.list_prefixes: list[tuple[str, str | None]] = []
         self.deleted_batches: list[tuple[str, list[str]]] = []
+        self.fetch_batch_sizes: list[int] = []
 
     def upsert(self, vectors: list[dict[str, Any]], namespace: str = "") -> None:
         ns = self.data.setdefault(namespace, {})
@@ -58,6 +59,7 @@ class FakePineconeIndex:
             ns[v["id"]] = {"id": v["id"], "values": v["values"], "metadata": v["metadata"]}
 
     def fetch(self, ids: list[str], namespace: str = "") -> dict[str, Any]:
+        self.fetch_batch_sizes.append(len(ids))
         ns = self.data.get(namespace, {})
         return {"vectors": {i: ns[i] for i in ids if i in ns}}
 
@@ -229,6 +231,21 @@ def test_pinecone_store_uses_serverless_prefix_delete_and_namespaces() -> None:
     assert store.filter_seen_jobs([job]) == {job.job_uid}
     store.clear_namespace(NAMESPACE_SEEN_JOBS)
     assert store.filter_seen_jobs([job]) == set()
+
+
+def test_pinecone_filter_seen_jobs_chunks_fetch_batches() -> None:
+    fake_index = FakePineconeIndex()
+    store = PineconeVectorStore(api_key="", index=fake_index, dimension=8)
+    jobs = [
+        _sample_job(uid=f"mcf:{i}", company=f"Company {i}", title=f"Engineer {i}")
+        for i in range(100)
+    ]
+    store.mark_jobs_seen([jobs[0]], {jobs[0].job_uid: "published:#1"})
+    seen = store.filter_seen_jobs(jobs)
+    assert seen == {jobs[0].job_uid}
+    # 100 jobs -> 200 unique keys (uid + dedup) -> batches of 80, 80, 40.
+    assert fake_index.fetch_batch_sizes == [80, 80, 40]
+    assert all(size <= 80 for size in fake_index.fetch_batch_sizes)
 
 
 def test_hybrid_retriever_balances_sources_and_rrf_boosts_keywords(tmp_path) -> None:

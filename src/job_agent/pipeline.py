@@ -96,7 +96,7 @@ def _format_vectordb_summary(
 def _format_run_summary(stats: RunStats, dry_run: bool) -> str:
     mode = "DRY RUN" if dry_run else "LIVE"
     lines = [
-        f"## Daily SG Job Hunter Summary ({mode})",
+        f"## Job Hunt Summary ({mode})",
         "",
         "| Metric | Count |",
         "| :--- | :---: |",
@@ -258,15 +258,15 @@ def run_job_hunter(
     stats.fetched_total = len(raw_jobs)
     unique_jobs = deduplicate_jobs(raw_jobs)
 
-    # Stage 1a: Filter out already-seen jobs via O(1) lookup against seen_jobs.
-    seen_uids = vec_store.filter_seen_jobs(unique_jobs)
-    unseen_jobs = [j for j in unique_jobs if j.job_uid not in seen_uids]
-    stats.skipped_seen = len(unique_jobs) - len(unseen_jobs)
-
-    # Stage 1b: Hard Singapore filters & work-auth detection.
-    filtered_jobs, dropped = apply_hard_filters(unseen_jobs, prefs)
+    # Stage 1a: Hard Singapore filters & work-auth detection (in-memory, $0 network/RU cost).
+    filtered_jobs, dropped = apply_hard_filters(unique_jobs, prefs)
     stats.filtered_out = len(dropped)
     stats.filter_reasons = dict(Counter(reason for _, reason in dropped))
+
+    # Stage 1b: Filter out already-seen jobs via O(1) lookup against seen_jobs.
+    seen_uids = vec_store.filter_seen_jobs(filtered_jobs)
+    unseen_jobs = [j for j in filtered_jobs if j.job_uid not in seen_uids]
+    stats.skipped_seen = len(filtered_jobs) - len(unseen_jobs)
 
     # Stage 2: Hybrid RAG retrieval & similarity pre-filter.
     rag_passed: list[tuple[JobPosting, list, float, list[float]]] = []
@@ -274,7 +274,7 @@ def run_job_hunter(
     seen_statuses: dict[str, str] = {}
     seen_embeddings: dict[str, list[float]] = {}
 
-    for job in filtered_jobs:
+    for job in unseen_jobs:
         try:
             chunks, rag_sim, q_vec = retriever.retrieve_for_job(job)
         except Exception as exc:

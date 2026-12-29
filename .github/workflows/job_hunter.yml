@@ -1,4 +1,4 @@
-name: Daily SG Job Hunter
+name: Job Hunt
 
 on:
   schedule:
@@ -32,11 +32,11 @@ permissions:
   issues: write
 
 concurrency:
-  group: daily-sg-job-hunter
+  group: job-hunt
   cancel-in-progress: false
 
 jobs:
-  hunt-sg-jobs:
+  job-hunt:
     runs-on: ubuntu-latest
     env:
       VECTOR_BACKEND: pinecone
@@ -64,7 +64,7 @@ jobs:
         run: |
           uv sync --frozen --no-dev --extra jobspy || uv sync --frozen --no-dev
 
-      - name: Run SG Job Hunter pipeline
+      - name: Run Job Hunt pipeline
         env:
           DRY_RUN: ${{ inputs.dry_run || 'false' }}
           MAX_ISSUES: ${{ inputs.max_issues || '10' }}
@@ -78,7 +78,7 @@ jobs:
           if [ "$SKIP_JOBSPY" = "true" ]; then
             ARGS+=("--skip-jobspy")
           fi
-          uv run job-agent run "${ARGS[@]}"
+          uv run --no-dev job-agent run "${ARGS[@]}"
 
       - name: Upload dry-run packets artifact
         if: inputs.dry_run == true

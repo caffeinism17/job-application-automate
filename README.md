@@ -40,12 +40,11 @@ flowchart TD
     Maint -->|"Read Stats"| NS_R
     Maint -->|"Read Stats"| NS_G
 
-    subgraph WF2["Workflow 2: Daily SG Job Hunter (job_hunter.yml)"]
+    subgraph WF2["Workflow 2: Job Hunt (job_hunter.yml)"]
         T2["Schedule: Daily 08:30 SGT / Manual Dispatch"]
-        MCF["MyCareersFuture API"]
-        ATS["SG ATS Boards (Greenhouse, Lever, Ashby)"]
-        JS["JobSpy (LinkedIn / Indeed SG)"]
-        S1["Stage 1: Dedup + SG Hard Filters + Work-Auth Flags"]
+        ATS["ATS Boards (Greenhouse, Lever, Ashby)"]
+        JS["JobSpy (LinkedIn / Indeed)"]
+        S1["Stage 1: Hard Filters + Dedup + Work-Auth Flags"]
         S2["Stage 2: Hybrid RAG (Pinecone Top-K + BM25 RRF)"]
         S3["Stage 3: Gemini Evaluator (0-100 Score + Gaps)"]
         Gate{"Score >= 70? (Top 10 Cap)"}
@@ -53,10 +52,8 @@ flowchart TD
         Issues["Publish GitHub Issues + Step Summary"]
         SaveSeen["Record Processed Jobs"]
 
-        T2 --> MCF
         T2 --> ATS
         T2 --> JS
-        MCF --> S1
         ATS --> S1
         JS --> S1
         S1 --> S2
@@ -84,9 +81,9 @@ flowchart TD
   - Uses deterministic hierarchical IDs (`doc_id#chunk-0000`) and **SHA-256 / repo-snapshot fingerprinting** to skip unchanged docs and safely delete stale chunks on Pinecone Serverless (`index.list(prefix=...)` + `index.delete(ids=...)`).
   - Manual actions: `sync`, `rebuild`, `stats`, `reset_seen_jobs`.
 - **Singapore-Focused Multi-Source Discovery (`job_hunter.yml`)**
-  - **MyCareersFuture** public JSON API (`/v2/jobs`)
-  - **ATS Public JSON Boards** for SG-hiring tech companies (**Greenhouse**, **Lever**, **Ashby**)
-  - **Best-effort JobSpy** (`indeed`, `linkedin` in Singapore) isolated per site so datacenter rate-limits warn cleanly without breaking the pipeline
+  - **ATS Public JSON Boards** (**Greenhouse**, **Lever**, **Ashby**)
+  - **Best-effort JobSpy** (`indeed`, `linkedin`) isolated per site so datacenter rate-limits warn cleanly without breaking the pipeline
+  - **MyCareersFuture** public JSON API (`/v2/jobs`) — disabled by default (`enabled: false`), optional for SC/PR applicants with Singpass
 - **Hybrid RAG + Multi-Stage Grounded Gemini Agent**
   - Stage 1 (`$0` LLM): O(1) `seen_jobs` lookup + SG location, recency, title, company, and salary rules + **SG Work-Auth Flagger** (`SC/PR only`, `security clearance`, `no sponsorship`) configurable in `profile/preferences.yaml`.
   - Stage 2: Dense retrieval (`gemini-embedding-001`, 768-dim) from Pinecone `resume` + `github_repos` namespaces fused with pure-Python **BM25 via Reciprocal Rank Fusion (RRF)**.
@@ -129,7 +126,7 @@ In **Settings → Secrets and variables → Actions**:
 ### 3. Run the Workflows
 
 1. Open **Actions → Vector DB Manager → Run workflow** with `action=sync` to ingest your Google Drive resume and all public GitHub repos into Pinecone.
-2. Open **Actions → Daily SG Job Hunter → Run workflow** with `dry_run=true` first to preview generated Markdown packets in the workflow artifacts.
+2. Open **Actions → Job Hunt → Run workflow** with `dry_run=true` first to preview generated Markdown packets in the workflow artifacts.
 3. Re-run with `dry_run=false` (or wait for the daily **08:30 SGT** schedule) to start receiving labeled GitHub Issues!
 
 ---

@@ -59,16 +59,16 @@ jobs:
         run: |
           case "$ACTION" in
             sync)
-              uv run job-agent vectordb sync
+              uv run --no-dev job-agent vectordb sync
               ;;
             rebuild)
-              uv run job-agent vectordb sync --rebuild
+              uv run --no-dev job-agent vectordb sync --rebuild
               ;;
             stats)
-              uv run job-agent vectordb stats
+              uv run --no-dev job-agent vectordb stats
               ;;
             reset_seen_jobs)
-              uv run job-agent vectordb reset-seen-jobs
+              uv run --no-dev job-agent vectordb reset-seen-jobs
               ;;
             *)
               echo "Unsupported action: $ACTION" >&2

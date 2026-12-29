@@ -19,6 +19,8 @@ logger = logging.getLogger(__name__)
 
 # Keep Pinecone metadata comfortably under the 40 KB per-vector limit.
 _MAX_METADATA_CONTENT_BYTES = 34_000
+# Keep GET /vectors/fetch URIs safely below nginx ~8 KB request-URI limits (414).
+_FETCH_BATCH_SIZE = 80
 
 
 def _truncate_utf8(text: str, max_bytes: int) -> str:
@@ -264,8 +266,8 @@ class PineconeVectorStore:
 
         all_ids = list(id_to_uids.keys())
         seen_uids: set[str] = set()
-        for i in range(0, len(all_ids), 500):
-            batch = all_ids[i : i + 500]
+        for i in range(0, len(all_ids), _FETCH_BATCH_SIZE):
+            batch = all_ids[i : i + _FETCH_BATCH_SIZE]
             res = index.fetch(ids=batch, namespace=NAMESPACE_SEEN_JOBS)
             found = self._extract_vectors_map(res)
             for key in found:
