@@ -1,12 +1,17 @@
 from __future__ import annotations
 
+import time
 from typing import Protocol
 
 from google import genai
 from google.genai import types
-from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
+from tenacity import retry, retry_if_exception, stop_after_attempt
 
-from job_agent.agent.evaluator import format_evidence_context, is_retryable_gemini_error
+from job_agent.agent.evaluator import (
+    format_evidence_context,
+    gemini_retry_wait,
+    is_retryable_gemini_error,
+)
 from job_agent.models import ApplicationPacket, JobPosting, MatchEvaluation, RetrievedChunk
 
 _WRITER_SYSTEM_PROMPT = """You are a senior engineering career advisor crafting a grounded, concise, high-signal application packet for a Singapore Software Engineer / AI Application Engineer role.
@@ -36,15 +41,32 @@ class PacketGenerator(Protocol):
 class GeminiPacketGenerator:
     """Generates tailored, strictly grounded application packets via Gemini."""
 
-    def __init__(self, api_key: str, model: str = "gemini-3.5-flash-lite") -> None:
+    def __init__(
+        self,
+        api_key: str,
+        model: str = "gemini-3.5-flash-lite",
+        min_interval_seconds: float = 4.2,
+    ) -> None:
         if not api_key:
             raise ValueError("GEMINI_API_KEY is required for GeminiPacketGenerator.")
         self.client = genai.Client(api_key=api_key)
         self.model = model
+        self.min_interval_seconds = min_interval_seconds
+        self._last_call_at: float | None = None
+
+    def _pace(self) -> None:
+        if self.min_interval_seconds <= 0.0:
+            return
+        if self._last_call_at is not None:
+            elapsed = time.monotonic() - self._last_call_at
+            remaining = self.min_interval_seconds - elapsed
+            if remaining > 0.0:
+                time.sleep(remaining)
+        self._last_call_at = time.monotonic()
 
     @retry(
-        stop=stop_after_attempt(3),
-        wait=wait_exponential(multiplier=1, min=1, max=12),
+        stop=stop_after_attempt(5),
+        wait=gemini_retry_wait,
         retry=retry_if_exception(is_retryable_gemini_error),
         reraise=True,
     )
@@ -54,6 +76,7 @@ class GeminiPacketGenerator:
         evidence_chunks: list[RetrievedChunk],
         evaluation: MatchEvaluation,
     ) -> ApplicationPacket:
+        self._pace()
         context = format_evidence_context(evidence_chunks)
         prompt = (
             f"### Target Role\n"

@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from job_agent.agent.evaluator import is_retryable_gemini_error
+from job_agent.agent.evaluator import is_retryable_gemini_error, parse_retry_delay_seconds
 from job_agent.config import AppSettings
 from job_agent.models import (
     ApplicationPacket,
@@ -321,3 +321,8 @@ def test_gemini_model_defaults_and_retry_filter() -> None:
     assert is_retryable_gemini_error(FakeAPIError(503, "503 UNAVAILABLE")) is True
     assert is_retryable_gemini_error(RuntimeError("404 NOT_FOUND model missing")) is False
     assert is_retryable_gemini_error(RuntimeError("temporary network timeout")) is True
+
+    assert parse_retry_delay_seconds(RuntimeError("Please retry in 36.79585672s.")) == 36.79585672
+    assert parse_retry_delay_seconds(RuntimeError("{'retryDelay': '36s'}")) == 36.0
+    assert parse_retry_delay_seconds(RuntimeError("Please retry in 999s.")) == 65.0
+    assert parse_retry_delay_seconds(RuntimeError("503 UNAVAILABLE")) is None

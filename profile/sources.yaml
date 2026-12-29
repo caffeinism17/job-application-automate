@@ -17,7 +17,6 @@ ats:
   greenhouse:
     - "stripe"
     - "wise"
-    - "airwallex"
     - "coinbase"
     - "datadog"
     - "cloudflare"
