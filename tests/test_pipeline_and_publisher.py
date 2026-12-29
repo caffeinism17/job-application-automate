@@ -162,12 +162,38 @@ def _seed_store(store: SQLiteVectorStore, embedder: FakeEmbedder) -> None:
 
 
 def test_pii_scrubber_redacts_sg_identifiers() -> None:
-    raw = "NRIC S1234567A, phone +65 9123 4567, backup 87654321, postal Singapore 018956."
+    raw = (
+        "NRIC S1234567A, phone +65 9123 4567, backup 87654321, postal Singapore 018956. "
+        "Apply at [Apply Directly](https://www.linkedin.com/jobs/view/4498412603) "
+        "or https://boards.greenhouse.io/acme/jobs/81234567 "
+        "UID `jobspy:linkedin:li-4498412603`."
+    )
     cleaned = scrub_pii(raw)
     assert "S1234567A" not in cleaned
     assert "9123 4567" not in cleaned
     assert "87654321" not in cleaned
     assert "018956" not in cleaned
+    assert "https://www.linkedin.com/jobs/view/4498412603" in cleaned
+    assert "https://boards.greenhouse.io/acme/jobs/81234567" in cleaned
+    assert "jobspy:linkedin:li-4498412603" in cleaned
+
+    job = JobPosting(
+        job_uid="jobspy:linkedin:li-4498412603",
+        source="jobspy",
+        source_job_id="linkedin:li-4498412603",
+        company="Google",
+        title="Forward Deployed Engineer",
+        location="Singapore",
+        description="Build GenAI apps.",
+        apply_url="https://www.linkedin.com/jobs/view/4498412603",
+        dedup_key=make_dedup_key("Google", "Forward Deployed Engineer"),
+    )
+    evaluation = FakeEvaluator({"jobspy:linkedin:li-4498412603": 90}).evaluate(job, [])
+    packet = FakePacketGenerator().generate(job, [], evaluation)
+    body = render_issue_body(job, evaluation, packet, rag_similarity=0.625)
+    assert "[Apply Directly](https://www.linkedin.com/jobs/view/4498412603)" in body
+    assert "`jobspy:linkedin:li-4498412603`" in body
+    assert "9123 4567" not in body
 
 
 def test_pipeline_caps_issues_scrubs_pii_and_records_all_evaluated(tmp_path: Path) -> None:
