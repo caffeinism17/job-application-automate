@@ -48,7 +48,7 @@ class ScoringConfig(BaseModel):
     high_match_score: int = 85
     max_issues_per_run: int = 10
     max_llm_evals_per_run: int = 40
-    top_k_resume: int = 6
+    top_k_resume: int = 8
     top_k_github: int = 6
     pinecone_fetch_k: int = 20
 
@@ -123,8 +123,9 @@ class AppSettings(BaseSettings):
     pinecone_region: str = "us-east-1"
     local_state_db: Path = Path(".state/state.db")
 
-    # Google Drive Resume Ingestion
+    # Google Drive Personal Docs Ingestion (Folder preferred; single file ID fallback)
     gdrive_service_account_json: str = ""
+    gdrive_folder_id: str = ""
     gdrive_resume_file_id: str = ""
 
     # GitHub
@@ -175,4 +176,7 @@ class AppSettings(BaseSettings):
         return self.github_token.strip()
 
     def has_gdrive_config(self) -> bool:
-        return bool(self.gdrive_service_account_json.strip() and self.gdrive_resume_file_id.strip())
+        return bool(
+            self.gdrive_service_account_json.strip()
+            and (self.gdrive_folder_id.strip() or self.gdrive_resume_file_id.strip())
+        )

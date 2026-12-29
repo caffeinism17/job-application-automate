@@ -69,7 +69,7 @@ scoring:
   high_match_score: 85
   max_issues_per_run: 10
   max_llm_evals_per_run: 40
-  top_k_resume: 6
+  top_k_resume: 8
   top_k_github: 6
   pinecone_fetch_k: 20
 

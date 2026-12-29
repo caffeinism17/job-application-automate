@@ -53,7 +53,7 @@ def vectordb_sync(
     ] = False,
     verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False,
 ) -> None:
-    """Incrementally sync Google Drive/local resume and all public GitHub repos into Vector DB."""
+    """Incrementally sync Google Drive folder (resume, cover letter, portfolio PDFs) and public GitHub repos into Vector DB."""
     _configure_logging(verbose)
     settings = AppSettings()
     action = "rebuild" if rebuild else "sync"

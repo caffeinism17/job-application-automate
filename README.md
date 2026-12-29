@@ -13,7 +13,7 @@ flowchart TD
     subgraph WF1["Workflow 1: Vector DB Manager (manage_vector_db.yml)"]
         T1["Schedule: Sun 08:00 SGT / Manual Dispatch"]
         Action{"Action"}
-        GD["Google Drive Resume (Docs / PDF / MD)"]
+        GD["Google Drive Folder (Resume / Cover / Portfolio)"]
         GH["All Public GitHub Repos (GitHub API)"]
         Chunk["Chunk + SHA-256 Incremental Diff"]
         Emb1["Gemini Embeddings (gemini-embedding-001)"]
@@ -79,7 +79,7 @@ flowchart TD
 ## Key Features
 
 - **Separated Vector DB Lifecycle (`manage_vector_db.yml`)**
-  - Pulls your live resume from **Google Drive** (supports native Google Docs exported as Markdown/text, plus PDF/MD/TXT) using a least-privilege **Service Account** (no expiring 7-day OAuth refresh tokens).
+  - Pulls your **Google Drive folder** recursively (resume, cover letter, and project portfolio PDFs, Google Docs, Google Slides, MD/TXT) using a least-privilege **Service Account** (no expiring 7-day OAuth refresh tokens). Skips unsupported binary files and unchanged docs via metadata fingerprinting.
   - Paginates **all non-fork public GitHub repositories** via `GITHUB_TOKEN`, ingesting metadata, languages, topics, top-level tree, key manifests (`pyproject.toml`, `package.json`, `go.mod`, `Cargo.toml`, `Dockerfile`), and `README.md`.
   - Uses deterministic hierarchical IDs (`doc_id#chunk-0000`) and **SHA-256 / repo-snapshot fingerprinting** to skip unchanged docs and safely delete stale chunks on Pinecone Serverless (`index.list(prefix=...)` + `index.delete(ids=...)`).
   - Manual actions: `sync`, `rebuild`, `stats`, `reset_seen_jobs`.
@@ -104,11 +104,12 @@ flowchart TD
 
 1. **Google Gemini API Key** — Create one in [Google AI Studio](https://aistudio.google.com/).
 2. **Pinecone Free Starter Key** — Create a free account at [Pinecone](https://www.pinecone.io/). The app automatically creates a `768`-dim `cosine` serverless index in `aws/us-east-1` named `job-agent`.
-3. **Google Drive Service Account** *(for automatic Google Drive resume sync)*:
+3. **Google Drive Service Account** *(for automatic Google Drive folder sync)*:
    - In Google Cloud Console, enable the **Google Drive API**.
    - Create a **Service Account** → Keys → Add Key → **JSON**.
-   - In Google Drive, open your resume (Google Doc, PDF, or Markdown) → **Share** → add the service account email as **Viewer**.
-   - Copy the File ID from the URL: `https://drive.google.com/file/d/<FILE_ID>/view`.
+   - Put your resume, cover letter, and project portfolio PDFs inside one **Google Drive folder** (subfolders are supported).
+   - Right-click the folder → **Share** → add the service account email as **Viewer**.
+   - Copy the Folder ID from the URL: `https://drive.google.com/drive/folders/<FOLDER_ID>`.
 
 ### 2. GitHub Repository Secrets & Variables
 
@@ -118,8 +119,9 @@ In **Settings → Secrets and variables → Actions**:
 | :--- | :---: | :---: | :--- |
 | `GEMINI_API_KEY` | Secret | Yes | Gemini LLM + `gemini-embedding-001` embeddings |
 | `PINECONE_API_KEY` | Secret | Yes | Pinecone Serverless vector store |
-| `GDRIVE_SERVICE_ACCOUNT_JSON` | Secret | For WF1 | Service Account JSON (read-only access to shared resume) |
-| `GDRIVE_RESUME_FILE_ID` | Secret | For WF1 | Resume file ID in Google Drive |
+| `GDRIVE_SERVICE_ACCOUNT_JSON` | Secret | For WF1 | Service Account JSON (read-only access to shared folder) |
+| `GDRIVE_FOLDER_ID` | Secret | For WF1 | Google Drive folder ID (resume, cover letter, portfolio PDFs) |
+| `GDRIVE_RESUME_FILE_ID` | Secret | Optional | Single-file fallback if `GDRIVE_FOLDER_ID` is not set |
 | `GITHUB_USERNAME` | Variable | Optional | Defaults to repository owner |
 | `PINECONE_INDEX_NAME` | Variable | Optional | Defaults to `job-agent` |
 | `TARGET_ISSUES_REPO` | Variable | Optional | Defaults to this repo (Public Demo Mode); set to `owner/private-repo` to keep Issues private |
