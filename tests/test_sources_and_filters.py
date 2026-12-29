@@ -3,10 +3,18 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 from job_agent.agent.filters import apply_hard_filters, detect_work_auth_flag
-from job_agent.config import ATSSourceConfig, MCFSourceConfig, PreferencesConfig
+from job_agent.config import (
+    AdzunaSourceConfig,
+    ATSSourceConfig,
+    JSearchSourceConfig,
+    MCFSourceConfig,
+    PreferencesConfig,
+)
 from job_agent.models import JobPosting
+from job_agent.sources.adzuna import AdzunaSource
 from job_agent.sources.ats import ATSSource
 from job_agent.sources.base import make_dedup_key
+from job_agent.sources.jsearch import JSearchSource
 from job_agent.sources.mcf import MyCareersFutureSource
 
 
@@ -185,3 +193,88 @@ def test_ats_source_filters_sg_and_survives_404(httpx_mock) -> None:
         "ats:lever:grab:lever-1",
         "ats:ashby:openai:ashby-1",
     }
+
+
+def test_adzuna_source_parses_jobs_and_skips_without_keys(httpx_mock) -> None:
+    cfg = AdzunaSourceConfig(enabled=True, country="sg", queries=["ai engineer", "llm engineer"])
+    # Missing keys -> silently skipped without HTTP calls.
+    assert AdzunaSource(cfg, app_id="", app_key="").fetch() == []
+
+    httpx_mock.add_response(
+        url="https://api.adzuna.com/v1/api/jobs/sg/search/1?app_id=id1&app_key=key1&what=ai+engineer&results_per_page=50&max_days_old=7&content-type=application%2Fjson",
+        json={
+            "results": [
+                {
+                    "id": "adz-1",
+                    "title": "<b>AI Engineer</b>",
+                    "company": {"display_name": "Nova AI"},
+                    "location": {"display_name": "Singapore"},
+                    "description": "<p>Build LLM agents in Python.</p>",
+                    "redirect_url": "https://adzuna.sg/job/adz-1",
+                    "salary_min": 96000,
+                    "salary_max": 120000,
+                    "salary_is_predicted": 1,
+                    "contract_type": "permanent",
+                    "created": "2026-12-28T05:00:00Z",
+                }
+            ]
+        },
+    )
+    # Second query triggers 429 -> logged and skipped without failing run.
+    httpx_mock.add_response(
+        url="https://api.adzuna.com/v1/api/jobs/sg/search/1?app_id=id1&app_key=key1&what=llm+engineer&results_per_page=50&max_days_old=7&content-type=application%2Fjson",
+        status_code=429,
+    )
+
+    jobs = AdzunaSource(cfg, app_id="id1", app_key="key1").fetch()
+    assert len(jobs) == 1
+    assert jobs[0].job_uid == "adzuna:sg:adz-1"
+    assert jobs[0].source == "adzuna"
+    assert jobs[0].title == "AI Engineer"
+    assert jobs[0].salary_min_sgd == 8000
+    assert "(est.)" in (jobs[0].salary_text or "")
+
+
+def test_jsearch_source_parses_jobs_and_skips_without_key(httpx_mock) -> None:
+    cfg = JSearchSourceConfig(
+        enabled=True,
+        country="sg",
+        queries=["AI Engineer in Singapore", "LLM Engineer in Singapore"],
+    )
+    # Missing RapidAPI key -> skipped without HTTP calls.
+    assert JSearchSource(cfg, rapidapi_key="").fetch() == []
+
+    httpx_mock.add_response(
+        url="https://jsearch.p.rapidapi.com/search?query=AI+Engineer+in+Singapore&page=1&num_pages=1&date_posted=week&country=sg&employment_types=FULLTIME",
+        json={
+            "status": "OK",
+            "data": [
+                {
+                    "job_id": "js-1",
+                    "job_title": "AI Application Engineer",
+                    "employer_name": "Vector Labs",
+                    "job_location": "Singapore",
+                    "job_description": "Full JD building RAG systems with Pinecone and Gemini.",
+                    "job_apply_link": "https://vectorlabs.sg/apply/1",
+                    "job_employment_type": "FULLTIME",
+                    "job_salary_string": "SGD 9,000 - 12,000/month",
+                    "job_posted_at_datetime_utc": "2026-12-28T09:00:00.000Z",
+                }
+            ],
+        },
+    )
+    # Second query triggers 429 -> logged and skipped without failing run.
+    httpx_mock.add_response(
+        url="https://jsearch.p.rapidapi.com/search?query=LLM+Engineer+in+Singapore&page=1&num_pages=1&date_posted=week&country=sg&employment_types=FULLTIME",
+        status_code=429,
+    )
+
+    jobs = JSearchSource(cfg, rapidapi_key="rapid-test-key").fetch()
+    assert len(jobs) == 1
+    assert jobs[0].job_uid == "jsearch:js-1"
+    assert jobs[0].source == "jsearch"
+    assert jobs[0].company == "Vector Labs"
+    assert jobs[0].apply_url == "https://vectorlabs.sg/apply/1"
+    req = httpx_mock.get_requests()[0]
+    assert req.headers["x-rapidapi-key"] == "rapid-test-key"
+    assert req.headers["x-rapidapi-host"] == "jsearch.p.rapidapi.com"

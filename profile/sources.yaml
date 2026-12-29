@@ -36,6 +36,31 @@ ats:
     - "linear"
     - "ramp"
 
+adzuna:
+  # Automatically skipped when ADZUNA_APP_ID / ADZUNA_APP_KEY secrets are unset.
+  enabled: true
+  country: "sg"
+  queries:
+    - "software engineer"
+    - "ai engineer"
+    - "ai application engineer"
+    - "llm engineer"
+  max_pages_per_query: 1
+  results_per_page: 50
+  max_days_old: 7
+
+jsearch:
+  # RapidAPI JSearch (Google for Jobs aggregator); auto-skipped when RAPIDAPI_KEY is unset.
+  enabled: true
+  country: "sg"
+  queries:
+    - "AI Application Engineer in Singapore"
+    - "AI Engineer in Singapore"
+    - "Software Engineer AI in Singapore"
+  date_posted: "week"
+  num_pages: 1
+  employment_types: "FULLTIME"
+
 jobspy:
   enabled: true
   sites:

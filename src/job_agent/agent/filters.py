@@ -22,7 +22,7 @@ _NO_SPONSORSHIP_RE = re.compile(
     re.IGNORECASE,
 )
 
-_SOURCE_PRIORITY = {"ats": 0, "mcf": 1, "jobspy": 2}
+_SOURCE_PRIORITY = {"ats": 0, "jsearch": 1, "mcf": 2, "adzuna": 3, "jobspy": 4}
 
 
 def detect_work_auth_flag(text: str) -> WorkAuthFlag:

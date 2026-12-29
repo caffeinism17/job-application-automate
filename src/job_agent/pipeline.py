@@ -23,9 +23,11 @@ from job_agent.rag.store_base import (
     NAMESPACE_SEEN_JOBS,
     VectorStore,
 )
+from job_agent.sources.adzuna import AdzunaSource
 from job_agent.sources.ats import ATSSource
 from job_agent.sources.base import JobSource
 from job_agent.sources.jobspy_source import JobSpySource
+from job_agent.sources.jsearch import JSearchSource
 from job_agent.sources.mcf import MyCareersFutureSource
 
 logger = logging.getLogger(__name__)
@@ -239,6 +241,15 @@ def run_job_hunter(
         else [
             MyCareersFutureSource(sources_cfg.mycareersfuture),
             ATSSource(sources_cfg.ats, location_keywords=prefs.filters.location_keywords),
+            AdzunaSource(
+                sources_cfg.adzuna,
+                app_id=settings.adzuna_app_id,
+                app_key=settings.adzuna_app_key,
+            ),
+            JSearchSource(
+                sources_cfg.jsearch,
+                rapidapi_key=settings.rapidapi_key,
+            ),
             JobSpySource(sources_cfg.jobspy, enabled_override=not skip_jobspy),
         ]
     )

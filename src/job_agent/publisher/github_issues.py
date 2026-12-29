@@ -23,6 +23,8 @@ LABEL_DEFINITIONS: dict[str, tuple[str, str]] = {
     "match:medium": ("D93F0B", "Good match score (70-84/100)"),
     "source:mcf": ("5319E7", "Discovered on MyCareersFuture"),
     "source:ats": ("006B75", "Discovered on company ATS board"),
+    "source:adzuna": ("1F883D", "Discovered via Adzuna Jobs API"),
+    "source:jsearch": ("0969DA", "Discovered via JSearch (Google for Jobs)"),
     "source:jobspy": ("C2E0C6", "Discovered via JobSpy (LinkedIn/Indeed)"),
     "flag:sc-pr-only": ("B60205", "Posting indicates Singapore Citizen / PR or clearance required"),
     "flag:no-sponsorship": ("E99695", "Posting states no visa/EP sponsorship"),

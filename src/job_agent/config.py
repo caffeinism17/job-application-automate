@@ -94,9 +94,42 @@ class JobSpySourceConfig(BaseModel):
     results_wanted: int = 20
 
 
+class AdzunaSourceConfig(BaseModel):
+    enabled: bool = True
+    country: str = "sg"
+    queries: list[str] = Field(
+        default_factory=lambda: [
+            "software engineer",
+            "ai engineer",
+            "ai application engineer",
+            "llm engineer",
+        ]
+    )
+    max_pages_per_query: int = 1
+    results_per_page: int = 50
+    max_days_old: int = 7
+
+
+class JSearchSourceConfig(BaseModel):
+    enabled: bool = True
+    country: str = "sg"
+    queries: list[str] = Field(
+        default_factory=lambda: [
+            "AI Application Engineer in Singapore",
+            "AI Engineer in Singapore",
+            "Software Engineer AI in Singapore",
+        ]
+    )
+    date_posted: str = "week"
+    num_pages: int = 1
+    employment_types: str = "FULLTIME"
+
+
 class SourcesConfig(BaseModel):
     mycareersfuture: MCFSourceConfig = Field(default_factory=MCFSourceConfig)
     ats: ATSSourceConfig = Field(default_factory=ATSSourceConfig)
+    adzuna: AdzunaSourceConfig = Field(default_factory=AdzunaSourceConfig)
+    jsearch: JSearchSourceConfig = Field(default_factory=JSearchSourceConfig)
     jobspy: JobSpySourceConfig = Field(default_factory=JobSpySourceConfig)
 
 
@@ -133,6 +166,11 @@ class AppSettings(BaseSettings):
     github_repository: str = ""
     target_issues_repo: str = ""
     target_issues_token: str = ""
+
+    # Optional Job Aggregator APIs (auto-skipped when unset)
+    adzuna_app_id: str = ""
+    adzuna_app_key: str = ""
+    rapidapi_key: str = ""
 
     # Paths
     preferences_path: Path = Path("profile/preferences.yaml")

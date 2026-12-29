@@ -43,6 +43,7 @@ flowchart TD
     subgraph WF2["Workflow 2: Job Hunt (job_hunter.yml)"]
         T2["Schedule: Daily 08:30 SGT / Manual Dispatch"]
         ATS["ATS Boards (Greenhouse, Lever, Ashby)"]
+        AGG["Aggregator APIs (Adzuna, JSearch)"]
         JS["JobSpy (LinkedIn / Indeed)"]
         S1["Stage 1: Hard Filters + Dedup + Work-Auth Flags"]
         S2["Stage 2: Hybrid RAG (Pinecone Top-K + BM25 RRF)"]
@@ -53,8 +54,10 @@ flowchart TD
         SaveSeen["Record Processed Jobs"]
 
         T2 --> ATS
+        T2 --> AGG
         T2 --> JS
         ATS --> S1
+        AGG --> S1
         JS --> S1
         S1 --> S2
         S2 --> S3
@@ -82,6 +85,7 @@ flowchart TD
   - Manual actions: `sync`, `rebuild`, `stats`, `reset_seen_jobs`.
 - **Singapore-Focused Multi-Source Discovery (`job_hunter.yml`)**
   - **ATS Public JSON Boards** (**Greenhouse**, **Lever**, **Ashby**)
+  - **Official Job Aggregator APIs** (**Adzuna API v1** & **JSearch via RapidAPI / Google for Jobs**) — free tiers, zero scraping blocks, automatically skipped when secrets are unset
   - **Best-effort JobSpy** (`indeed`, `linkedin`) isolated per site so datacenter rate-limits warn cleanly without breaking the pipeline
   - **MyCareersFuture** public JSON API (`/v2/jobs`) — disabled by default (`enabled: false`), optional for SC/PR applicants with Singpass
 - **Hybrid RAG + Multi-Stage Grounded Gemini Agent**
@@ -107,6 +111,9 @@ flowchart TD
    - Put your resume, cover letter, and project portfolio PDFs inside one **Google Drive folder** (subfolders are supported).
    - Right-click the folder → **Share** → add the service account email as **Viewer**.
    - Copy the Folder ID from the URL: `https://drive.google.com/drive/folders/<FOLDER_ID>`.
+4. **Optional Job Aggregator APIs** *(free tiers, no scraping/IP blocks)*:
+   - **Adzuna API**: Register at [developer.adzuna.com](https://developer.adzuna.com/) and save `ADZUNA_APP_ID` + `ADZUNA_APP_KEY`.
+   - **JSearch (Google for Jobs)**: Subscribe to the free Basic plan on [RapidAPI JSearch](https://rapidapi.com/letscrape-6bRBa3QguO5/api/jsearch) and save `RAPIDAPI_KEY`.
 
 ### 2. GitHub Repository Secrets & Variables
 
@@ -120,6 +127,9 @@ In **Settings → Secrets and variables → Actions**:
 | `GDRIVE_FOLDER_ID` | Secret | For WF1 | Google Drive folder ID (resume, cover letter, portfolio PDFs) |
 | `GITHUB_USERNAME` | Variable | Optional | Defaults to repository owner |
 | `PINECONE_INDEX_NAME` | Variable | Optional | Defaults to `job-agent` |
+| `ADZUNA_APP_ID` | Secret | Optional | Adzuna Developer API App ID (auto-skipped if unset) |
+| `ADZUNA_APP_KEY` | Secret | Optional | Adzuna Developer API App Key (auto-skipped if unset) |
+| `RAPIDAPI_KEY` | Secret | Optional | RapidAPI key for JSearch / Google for Jobs (auto-skipped if unset) |
 | `TARGET_ISSUES_REPO` | Variable | Optional | Defaults to this repo (Public Demo Mode); set to `owner/private-repo` to keep Issues private |
 | `TARGET_ISSUES_TOKEN` | Secret | Optional | Fine-grained PAT with `Issues: Read & write` on `TARGET_ISSUES_REPO` |
 

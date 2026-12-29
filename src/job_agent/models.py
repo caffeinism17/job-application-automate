@@ -43,7 +43,7 @@ class RetrievedChunk(BaseModel):
 
 class JobPosting(BaseModel):
     job_uid: str
-    source: Literal["mcf", "ats", "jobspy"]
+    source: Literal["mcf", "ats", "jobspy", "adzuna", "jsearch"]
     source_job_id: str
     company: str
     title: str
