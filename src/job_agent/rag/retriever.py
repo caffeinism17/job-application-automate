@@ -105,7 +105,7 @@ def compute_bm25_scores(
 
 def job_to_query_text(job: JobPosting) -> str:
     skills_str = ", ".join(job.skills[:20])
-    desc_excerpt = job.description[:3500]
+    desc_excerpt = job.description[:1800]
     parts = [f"Role: {job.title} at {job.company}"]
     if skills_str:
         parts.append(f"Skills: {skills_str}")

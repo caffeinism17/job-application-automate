@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import time
 from collections.abc import Sequence
 from typing import Protocol
 
 import numpy as np
 from google import genai
 from google.genai import types
-from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
+from tenacity import retry, retry_if_exception, stop_after_attempt
+
+from job_agent.gemini_retry import gemini_retry_wait, is_retryable_gemini_error
 
 
 def l2_normalize(vector: Sequence[float]) -> list[float]:
@@ -36,6 +39,7 @@ class GeminiEmbeddingProvider:
         model: str = "gemini-embedding-001",
         dimensions: int = 768,
         batch_size: int = 50,
+        min_interval_seconds: float = 1.1,
     ) -> None:
         if not api_key:
             raise ValueError("GEMINI_API_KEY is required for GeminiEmbeddingProvider.")
@@ -43,11 +47,23 @@ class GeminiEmbeddingProvider:
         self.model = model
         self.dimensions = dimensions
         self.batch_size = batch_size
+        self.min_interval_seconds = min_interval_seconds
+        self._last_call_at: float | None = None
+
+    def _pace(self) -> None:
+        if self.min_interval_seconds <= 0.0:
+            return
+        if self._last_call_at is not None:
+            elapsed = time.monotonic() - self._last_call_at
+            remaining = self.min_interval_seconds - elapsed
+            if remaining > 0.0:
+                time.sleep(remaining)
+        self._last_call_at = time.monotonic()
 
     @retry(
-        stop=stop_after_attempt(4),
-        wait=wait_exponential(multiplier=1, min=1, max=16),
-        retry=retry_if_exception_type(Exception),
+        stop=stop_after_attempt(5),
+        wait=gemini_retry_wait,
+        retry=retry_if_exception(is_retryable_gemini_error),
         reraise=True,
     )
     def _embed_batch(
@@ -56,6 +72,7 @@ class GeminiEmbeddingProvider:
         task_type: str,
         title: str | None = None,
     ) -> list[list[float]]:
+        self._pace()
         cfg_kwargs: dict[str, object] = {
             "task_type": task_type,
             "output_dimensionality": self.dimensions,

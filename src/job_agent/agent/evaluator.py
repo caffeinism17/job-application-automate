@@ -1,17 +1,33 @@
 from __future__ import annotations
 
-import re
+import logging
 import time
 from typing import Protocol
 
 from google import genai
 from google.genai import types
-from tenacity import RetryCallState, retry, retry_if_exception, stop_after_attempt
+from tenacity import retry, retry_if_exception, stop_after_attempt
 
+from job_agent.gemini_retry import (
+    gemini_retry_wait,
+    is_retryable_gemini_error,
+    is_transient_overload_error,
+    parse_retry_delay_seconds,
+)
 from job_agent.models import JobPosting, MatchEvaluation, RetrievedChunk
 
-_RETRY_IN_RE = re.compile(r"retry\s+in\s+(\d+(?:\.\d+)?)s", re.IGNORECASE)
-_RETRY_DELAY_RE = re.compile(r"['\"]retryDelay['\"]\s*:\s*['\"](\d+(?:\.\d+)?)s['\"]")
+logger = logging.getLogger(__name__)
+
+# Re-export retry helpers for backwards compatibility.
+__all__ = [
+    "GeminiMatchEvaluator",
+    "MatchEvaluator",
+    "format_evidence_context",
+    "gemini_retry_wait",
+    "is_retryable_gemini_error",
+    "is_transient_overload_error",
+    "parse_retry_delay_seconds",
+]
 
 _EVAL_SYSTEM_PROMPT = """You are a rigorous Singapore technical hiring evaluator.
 Evaluate how well the candidate matches the given Singapore job posting strictly using ONLY the provided retrieved evidence chunks from the candidate's resume ([RESUME:...]) and GitHub repositories ([REPO:...]).
@@ -43,43 +59,6 @@ def format_evidence_context(chunks: list[RetrievedChunk]) -> str:
     return "\n\n---\n\n".join(blocks)
 
 
-def is_retryable_gemini_error(exc: BaseException) -> bool:
-    """Skip retries on non-429 4xx client errors (e.g., 400 invalid arg, 404 model not found)."""
-    code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
-    if isinstance(code, int) and 400 <= code < 500 and code != 429:
-        return False
-    msg = str(exc)
-    return not any(
-        token in msg
-        for token in (
-            "400 INVALID_ARGUMENT",
-            "401 UNAUTHENTICATED",
-            "403 PERMISSION_DENIED",
-            "404 NOT_FOUND",
-        )
-    )
-
-
-def parse_retry_delay_seconds(exc: BaseException) -> float | None:
-    """Extract server-recommended retry delay in seconds from a Gemini 429 error."""
-    msg = str(exc)
-    match = _RETRY_IN_RE.search(msg) or _RETRY_DELAY_RE.search(msg)
-    if not match:
-        return None
-    return min(65.0, float(match.group(1)))
-
-
-def gemini_retry_wait(retry_state: RetryCallState) -> float:
-    """Honor Gemini RetryInfo delay when present; otherwise use exponential backoff."""
-    outcome = retry_state.outcome
-    exc = outcome.exception() if outcome is not None else None
-    if exc is not None:
-        delay = parse_retry_delay_seconds(exc)
-        if delay is not None:
-            return delay + 1.0
-    return min(24.0, 2.0 * (2 ** max(0, retry_state.attempt_number - 1)))
-
-
 class MatchEvaluator(Protocol):
     def evaluate(
         self, job: JobPosting, evidence_chunks: list[RetrievedChunk]
@@ -87,18 +66,20 @@ class MatchEvaluator(Protocol):
 
 
 class GeminiMatchEvaluator:
-    """Evaluates job fit via Gemini structured JSON outputs."""
+    """Evaluates job fit via Gemini structured JSON outputs with 503/429 fallback."""
 
     def __init__(
         self,
         api_key: str,
         model: str = "gemini-3.5-flash-lite",
+        fallback_model: str = "gemini-3.6-flash",
         min_interval_seconds: float = 4.2,
     ) -> None:
         if not api_key:
             raise ValueError("GEMINI_API_KEY is required for GeminiMatchEvaluator.")
         self.client = genai.Client(api_key=api_key)
         self.model = model
+        self.fallback_model = fallback_model
         self.min_interval_seconds = min_interval_seconds
         self._last_call_at: float | None = None
 
@@ -112,14 +93,31 @@ class GeminiMatchEvaluator:
                 time.sleep(remaining)
         self._last_call_at = time.monotonic()
 
+    def _call_once(self, model: str, prompt: str, job_uid: str) -> MatchEvaluation:
+        self._pace()
+        response = self.client.models.generate_content(
+            model=model,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                system_instruction=_EVAL_SYSTEM_PROMPT,
+                response_mime_type="application/json",
+                response_schema=MatchEvaluation,
+            ),
+        )
+        if not response.text:
+            raise RuntimeError(f"Empty evaluation response from Gemini for job {job_uid}.")
+        return MatchEvaluation.model_validate_json(response.text)
+
     @retry(
         stop=stop_after_attempt(5),
         wait=gemini_retry_wait,
         retry=retry_if_exception(is_retryable_gemini_error),
         reraise=True,
     )
+    def _generate_with_retries(self, model: str, prompt: str, job_uid: str) -> MatchEvaluation:
+        return self._call_once(model, prompt, job_uid)
+
     def evaluate(self, job: JobPosting, evidence_chunks: list[RetrievedChunk]) -> MatchEvaluation:
-        self._pace()
         context = format_evidence_context(evidence_chunks)
         prompt = (
             f"### Job Posting\n"
@@ -133,15 +131,19 @@ class GeminiMatchEvaluator:
             f"Description:\n{job.description[:6000]}\n\n"
             f"### Retrieved Candidate Evidence (RAG)\n{context or '(No evidence chunks retrieved)'}"
         )
-        response = self.client.models.generate_content(
-            model=self.model,
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                system_instruction=_EVAL_SYSTEM_PROMPT,
-                response_mime_type="application/json",
-                response_schema=MatchEvaluation,
-            ),
-        )
-        if not response.text:
-            raise RuntimeError(f"Empty evaluation response from Gemini for job {job.job_uid}.")
-        return MatchEvaluation.model_validate_json(response.text)
+        try:
+            return self._generate_with_retries(self.model, prompt, job.job_uid)
+        except Exception as exc:
+            if (
+                is_transient_overload_error(exc)
+                and self.fallback_model
+                and self.fallback_model != self.model
+            ):
+                logger.warning(
+                    "Model '%s' unavailable for eval %s; falling back to '%s'.",
+                    self.model,
+                    job.job_uid,
+                    self.fallback_model,
+                )
+                return self._call_once(self.fallback_model, prompt, job.job_uid)
+            raise

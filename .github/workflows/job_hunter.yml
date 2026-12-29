@@ -43,6 +43,7 @@ jobs:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GEMINI_EVAL_MODEL: ${{ vars.GEMINI_EVAL_MODEL || 'gemini-3.5-flash-lite' }}
       GEMINI_WRITER_MODEL: ${{ vars.GEMINI_WRITER_MODEL || 'gemini-3.5-flash-lite' }}
+      GEMINI_FALLBACK_MODEL: ${{ vars.GEMINI_FALLBACK_MODEL || 'gemini-3.6-flash' }}
       PINECONE_API_KEY: ${{ secrets.PINECONE_API_KEY }}
       PINECONE_INDEX_NAME: ${{ vars.PINECONE_INDEX_NAME || 'job-agent' }}
       PINECONE_CLOUD: aws

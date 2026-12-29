@@ -229,10 +229,14 @@ def run_job_hunter(
         top_k_github=scoring.top_k_github,
     )
     eval_agent = evaluator or GeminiMatchEvaluator(
-        api_key=settings.gemini_api_key, model=settings.gemini_eval_model
+        api_key=settings.gemini_api_key,
+        model=settings.gemini_eval_model,
+        fallback_model=settings.gemini_fallback_model,
     )
     writer_agent = packet_generator or GeminiPacketGenerator(
-        api_key=settings.gemini_api_key, model=settings.gemini_writer_model
+        api_key=settings.gemini_api_key,
+        model=settings.gemini_writer_model,
+        fallback_model=settings.gemini_fallback_model,
     )
 
     active_sources: list[JobSource] = (

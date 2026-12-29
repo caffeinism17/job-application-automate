@@ -3,7 +3,12 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from job_agent.agent.evaluator import is_retryable_gemini_error, parse_retry_delay_seconds
+from job_agent.agent.evaluator import (
+    GeminiMatchEvaluator,
+    is_retryable_gemini_error,
+    is_transient_overload_error,
+    parse_retry_delay_seconds,
+)
 from job_agent.config import AppSettings
 from job_agent.models import (
     ApplicationPacket,
@@ -309,6 +314,7 @@ def test_gemini_model_defaults_and_retry_filter() -> None:
     settings = AppSettings()
     assert settings.gemini_eval_model == "gemini-3.5-flash-lite"
     assert settings.gemini_writer_model == "gemini-3.5-flash-lite"
+    assert settings.gemini_fallback_model == "gemini-3.6-flash"
 
     class FakeAPIError(Exception):
         def __init__(self, code: int, message: str) -> None:
@@ -322,7 +328,73 @@ def test_gemini_model_defaults_and_retry_filter() -> None:
     assert is_retryable_gemini_error(RuntimeError("404 NOT_FOUND model missing")) is False
     assert is_retryable_gemini_error(RuntimeError("temporary network timeout")) is True
 
+    assert is_transient_overload_error(FakeAPIError(503, "503 UNAVAILABLE")) is True
+    assert is_transient_overload_error(FakeAPIError(429, "429 RESOURCE_EXHAUSTED")) is True
+    assert is_transient_overload_error(FakeAPIError(404, "404 NOT_FOUND")) is False
+
     assert parse_retry_delay_seconds(RuntimeError("Please retry in 36.79585672s.")) == 36.79585672
+    assert (
+        abs(
+            (parse_retry_delay_seconds(RuntimeError("Please retry in 997.468682ms.")) or 0)
+            - 0.997468682
+        )
+        < 1e-6
+    )
     assert parse_retry_delay_seconds(RuntimeError("{'retryDelay': '36s'}")) == 36.0
     assert parse_retry_delay_seconds(RuntimeError("Please retry in 999s.")) == 65.0
     assert parse_retry_delay_seconds(RuntimeError("503 UNAVAILABLE")) is None
+
+
+def test_gemini_evaluator_falls_back_on_503(monkeypatch) -> None:
+    calls: list[str] = []
+
+    class FakeResponse:
+        text = MatchEvaluation(
+            overall_score=84,
+            subscores=MatchSubscores(
+                skills_match=85,
+                experience_match=80,
+                ai_domain_fit=88,
+                project_relevance=83,
+            ),
+            verdict="good_match",
+            matched_skills=["Python", "RAG"],
+            rationale="Fallback evaluation succeeded.",
+        ).model_dump_json()
+
+    class FakeModels:
+        def generate_content(self, *, model: str, contents: str, config: object) -> FakeResponse:
+            del contents, config
+            calls.append(model)
+            if model == "gemini-3.5-flash-lite":
+                raise RuntimeError("503 UNAVAILABLE: high demand")
+            return FakeResponse()
+
+    class FakeClient:
+        models = FakeModels()
+
+    evaluator = GeminiMatchEvaluator(
+        api_key="fake-key",
+        model="gemini-3.5-flash-lite",
+        fallback_model="gemini-3.6-flash",
+        min_interval_seconds=0.0,
+    )
+    evaluator.client = FakeClient()  # type: ignore[assignment]
+    # Bypass tenacity retry loop sleeps in unit test.
+    monkeypatch.setattr(evaluator, "_generate_with_retries", evaluator._call_once)
+
+    job = JobPosting(
+        job_uid="ats:fb",
+        source="ats",
+        source_job_id="fb",
+        company="Fallback Corp",
+        title="AI Engineer",
+        location="Singapore",
+        description="Build RAG applications.",
+        apply_url="https://fallback.example/apply",
+        dedup_key=make_dedup_key("Fallback Corp", "AI Engineer"),
+    )
+    result = evaluator.evaluate(job, [])
+    assert calls == ["gemini-3.5-flash-lite", "gemini-3.6-flash"]
+    assert result.overall_score == 84
+    assert result.rationale == "Fallback evaluation succeeded."
