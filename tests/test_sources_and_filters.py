@@ -2,7 +2,11 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from job_agent.agent.filters import apply_hard_filters, detect_work_auth_flag
+from job_agent.agent.filters import (
+    apply_hard_filters,
+    detect_work_auth_flag,
+    extract_monthly_salary_range_sgd,
+)
 from job_agent.config import (
     AdzunaSourceConfig,
     ATSSourceConfig,
@@ -232,6 +236,7 @@ def test_adzuna_source_parses_jobs_and_skips_without_keys(httpx_mock) -> None:
     assert jobs[0].source == "adzuna"
     assert jobs[0].title == "AI Engineer"
     assert jobs[0].salary_min_sgd == 8000
+    assert jobs[0].salary_max_sgd == 10000
     assert "(est.)" in (jobs[0].salary_text or "")
 
 
@@ -278,3 +283,53 @@ def test_jsearch_source_parses_jobs_and_skips_without_key(httpx_mock) -> None:
     req = httpx_mock.get_requests()[0]
     assert req.headers["x-rapidapi-key"] == "rapid-test-key"
     assert req.headers["x-rapidapi-host"] == "jsearch.p.rapidapi.com"
+
+
+def test_salary_range_extraction_and_sponsorship_exclusion() -> None:
+    assert extract_monthly_salary_range_sgd("SGD 5,000 - 7,500 / month") == (5000, 7500)
+    assert extract_monthly_salary_range_sgd("S$6.5k - S$9.5k") == (6500, 9500)
+    assert extract_monthly_salary_range_sgd("SGD 72,000 - 84,000 / year") == (6000, 7000)
+    assert extract_monthly_salary_range_sgd("Up to 10,000 users and SGD 50 voucher") == (None, None)
+
+    assert (
+        detect_work_auth_flag("We do not provide visa sponsorship for this role.")
+        == "no_sponsorship"
+    )
+    assert (
+        detect_work_auth_flag("Must work without requiring work pass sponsorship.")
+        == "no_sponsorship"
+    )
+    assert detect_work_auth_flag("Open to Singapore residents only.") == "sc_pr_only"
+
+    prefs = PreferencesConfig()
+    prefs.filters.min_monthly_salary_sgd = 8000
+    prefs.filters.require_sponsorship = True
+
+    jobs = [
+        _job(job_uid="low_range", salary_min_sgd=None, salary_text="SGD 5,000 - 7,500 / month"),
+        _job(job_uid="span_range", salary_min_sgd=None, salary_text="SGD 6,500 - 9,500 / month"),
+        _job(job_uid="low_single", salary_min_sgd=None, description="Pay is SGD 6,000 monthly."),
+        _job(job_uid="low_annual", salary_min_sgd=None, salary_text="SGD 72,000 - 84,000 / year"),
+        _job(job_uid="undisclosed", salary_min_sgd=None, salary_text=None),
+        _job(
+            job_uid="no_spon",
+            salary_min_sgd=10000,
+            description="We do not offer visa sponsorship.",
+        ),
+        _job(
+            job_uid="sc_only",
+            salary_min_sgd=10000,
+            description="Singapore residents only.",
+        ),
+    ]
+
+    kept, dropped = apply_hard_filters(jobs, prefs)
+    assert [j.job_uid for j in kept] == ["span_range", "undisclosed"]
+    reasons = {j.job_uid: r for j, r in dropped}
+    assert reasons == {
+        "low_range": "below_salary",
+        "low_single": "below_salary",
+        "low_annual": "below_salary",
+        "no_spon": "work_auth_no_sponsorship",
+        "sc_only": "work_auth_sc_pr_only",
+    }

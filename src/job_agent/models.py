@@ -52,6 +52,7 @@ class JobPosting(BaseModel):
     apply_url: str
     salary_text: str | None = None
     salary_min_sgd: int | None = None
+    salary_max_sgd: int | None = None
     employment_type: str | None = None
     posted_at: datetime | None = None
     skills: list[str] = Field(default_factory=list)

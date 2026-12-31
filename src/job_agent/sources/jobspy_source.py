@@ -93,12 +93,43 @@ class JobSpySource:
                     min_amt = row.get("min_amount")
                     max_amt = row.get("max_amount")
                     currency = _clean_str(row.get("currency")) or "SGD"
+                    interval = _clean_str(row.get("interval")).lower()
                     salary_text: str | None = None
-                    if isinstance(min_amt, (int, float)) and not math.isnan(min_amt):
-                        if isinstance(max_amt, (int, float)) and not math.isnan(max_amt):
+                    salary_min_sgd: int | None = None
+                    salary_max_sgd: int | None = None
+                    has_min = isinstance(min_amt, (int, float)) and not math.isnan(min_amt)
+                    has_max = isinstance(max_amt, (int, float)) and not math.isnan(max_amt)
+                    if has_min:
+                        if has_max:
                             salary_text = f"{currency} {int(min_amt):,} - {int(max_amt):,}"
                         else:
                             salary_text = f"{currency} {int(min_amt):,}+"
+                    elif has_max:
+                        salary_text = f"Up to {currency} {int(max_amt):,}"
+                    if interval and salary_text:
+                        salary_text = f"{salary_text} / {interval}"
+
+                    if currency.upper() == "SGD" and interval not in {
+                        "hourly",
+                        "hour",
+                        "daily",
+                        "day",
+                    }:
+                        is_annual = interval in {"yearly", "annual", "year"}
+                        if has_min:
+                            min_f = float(min_amt)
+                            salary_min_sgd = (
+                                int(min_f / 12)
+                                if (is_annual or (not interval and min_f >= 25_000))
+                                else int(min_f)
+                            )
+                        if has_max:
+                            max_f = float(max_amt)
+                            salary_max_sgd = (
+                                int(max_f / 12)
+                                if (is_annual or (not interval and max_f >= 25_000))
+                                else int(max_f)
+                            )
 
                     postings.append(
                         JobPosting(
@@ -111,6 +142,8 @@ class JobSpySource:
                             description=_clean_str(row.get("description")),
                             apply_url=job_url,
                             salary_text=salary_text,
+                            salary_min_sgd=salary_min_sgd,
+                            salary_max_sgd=salary_max_sgd,
                             employment_type=_clean_str(row.get("job_type")) or None,
                             posted_at=_parse_date(row.get("date_posted")),
                             dedup_key=make_dedup_key(company, title),

@@ -335,6 +335,16 @@ def run_job_hunter(
         try:
             evaluation = eval_agent.evaluate(job, chunks)
             stats.llm_evaluated += 1
+            if prefs.filters.require_sponsorship and evaluation.work_auth_flag in {
+                "sc_pr_only",
+                "no_sponsorship",
+            }:
+                reason = f"llm_work_auth_{evaluation.work_auth_flag}"
+                stats.filtered_out += 1
+                stats.filter_reasons[reason] = stats.filter_reasons.get(reason, 0) + 1
+                seen_to_record[job.job_uid] = job
+                seen_statuses[job.job_uid] = f"work_auth_{evaluation.work_auth_flag}"
+                continue
             evaluated.append((job, chunks, rag_sim, evaluation))
             # Only cache below-threshold rejections now; shortlisted jobs are marked seen
             # only once published so overflow / failed publishes roll over to the next run.

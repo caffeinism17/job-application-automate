@@ -48,6 +48,27 @@ def _format_salary(item: dict[str, Any]) -> str | None:
     return None
 
 
+def _extract_monthly_sgd(item: dict[str, Any]) -> tuple[int | None, int | None]:
+    country = str(item.get("job_country") or "").strip().upper()
+    salary_str = str(item.get("job_salary_string") or "").upper()
+    if country != "SG" and "SGD" not in salary_str and "S$" not in salary_str:
+        return None, None
+    period = str(item.get("job_salary_period") or "").strip().upper()
+    if period in {"HOUR", "HOURLY", "DAY", "DAILY"}:
+        return None, None
+
+    def _to_monthly(val: Any) -> int | None:
+        if not isinstance(val, (int, float)):
+            return None
+        if period in {"YEAR", "YEARLY", "ANNUAL"} or (not period and val >= 25_000):
+            return int(val / 12)
+        if period in {"MONTH", "MONTHLY"} or (not period and val < 25_000):
+            return int(val)
+        return None
+
+    return _to_monthly(item.get("job_min_salary")), _to_monthly(item.get("job_max_salary"))
+
+
 def _format_location(item: dict[str, Any]) -> str:
     raw_loc = str(item.get("job_location") or "").strip()
     if raw_loc:
@@ -129,6 +150,7 @@ class JSearchSource:
                     ).strip()
                     emp_type = str(item.get("job_employment_type") or "").strip() or None
 
+                    sal_min_sgd, sal_max_sgd = _extract_monthly_sgd(item)
                     postings.append(
                         JobPosting(
                             job_uid=f"jsearch:{job_id}",
@@ -140,6 +162,8 @@ class JSearchSource:
                             description=str(item.get("job_description") or "").strip(),
                             apply_url=apply_url,
                             salary_text=_format_salary(item),
+                            salary_min_sgd=sal_min_sgd,
+                            salary_max_sgd=sal_max_sgd,
                             employment_type=emp_type,
                             posted_at=_parse_posted_at(item),
                             dedup_key=make_dedup_key(company, title),

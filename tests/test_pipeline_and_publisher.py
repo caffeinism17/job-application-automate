@@ -247,6 +247,7 @@ def test_pipeline_caps_issues_scrubs_pii_and_records_all_evaluated(tmp_path: Pat
         vector_backend="local",
         local_state_db=tmp_path / "state.db",
         dry_run_dir=tmp_path / "dry_run",
+        preferences_path=tmp_path / "no_prefs.yaml",
         github_step_summary=str(summary_file),
     )
 
@@ -502,4 +503,58 @@ def test_vectordb_sync_clears_non_published_seen_only_on_change(tmp_path: Path) 
     )
     run_vector_db_action(settings, "sync", store=store, embedder=embedder)
     assert store.filter_seen_jobs([pub, rejected]) == {pub.job_uid}
+    store.close()
+
+
+def test_pipeline_excludes_llm_detected_no_sponsorship_when_required(tmp_path: Path) -> None:
+    job = JobPosting(
+        job_uid="ats:hidden-no-spon",
+        source="ats",
+        source_job_id="hidden-no-spon",
+        company="Subtle Corp",
+        title="AI Engineer",
+        location="Singapore",
+        description="Python RAG Pinecone FastAPI LLM Gemini.",
+        apply_url="https://subtle.example/apply",
+        posted_at=datetime.now(UTC) - timedelta(hours=2),
+        dedup_key=make_dedup_key("Subtle Corp", "AI Engineer"),
+    )
+
+    class NoSponsorshipEvaluator(FakeEvaluator):
+        def evaluate(self, j: JobPosting, evidence_chunks: list[RetrievedChunk]) -> MatchEvaluation:
+            ev = super().evaluate(j, evidence_chunks)
+            return ev.model_copy(update={"work_auth_flag": "no_sponsorship"})
+
+    store = SQLiteVectorStore(tmp_path / "state.db")
+    embedder = FakeEmbedder()
+    _seed_store(store, embedder)
+    publisher = FakePublisher()
+
+    # Uses real profile/preferences.yaml (require_sponsorship: true, min_monthly_salary_sgd: 8000).
+    settings = AppSettings(
+        vector_backend="local",
+        local_state_db=tmp_path / "state.db",
+        dry_run_dir=tmp_path / "dry_run",
+    )
+    prefs = settings.load_preferences()
+    assert prefs.filters.min_monthly_salary_sgd == 8000
+    assert prefs.filters.require_sponsorship is True
+
+    stats = run_job_hunter(
+        settings,
+        dry_run=False,
+        max_issues=5,
+        min_score=70,
+        store=store,
+        embedder=embedder,
+        evaluator=NoSponsorshipEvaluator({"ats:hidden-no-spon": 95}),
+        packet_generator=FakePacketGenerator(),
+        sources=[FakeSource([job])],
+        publisher=publisher,
+    )
+    assert stats.shortlisted == 0
+    assert stats.published == 0
+    assert stats.filter_reasons.get("llm_work_auth_no_sponsorship") == 1
+    assert publisher.published == []
+    assert store.filter_seen_jobs([job]) == {job.job_uid}
     store.close()

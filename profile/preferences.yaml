@@ -57,10 +57,10 @@ filters:
     - "finance manager"
     - "legal counsel"
   exclude_companies: []
-  min_monthly_salary_sgd: null
+  min_monthly_salary_sgd: 8000
   # false: include SG roles and attach flag:sc-pr-only / flag:no-sponsorship labels
   # true: automatically filter out roles requiring SC/PR or stating no sponsorship
-  require_sponsorship: false
+  require_sponsorship: true
   posted_within_days: 7
 
 scoring:

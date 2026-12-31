@@ -27,14 +27,14 @@ def _parse_datetime(raw: str | None) -> datetime | None:
         return None
 
 
-def _format_salary(salary: dict[str, Any] | None) -> tuple[str | None, int | None]:
+def _format_salary(salary: dict[str, Any] | None) -> tuple[str | None, int | None, int | None]:
     if not isinstance(salary, dict):
-        return None, None
+        return None, None, None
     s_min = salary.get("minimum")
     s_max = salary.get("maximum")
     s_type = (salary.get("type") or {}).get("salaryType", "Monthly")
     if s_min is None and s_max is None:
-        return None, None
+        return None, None, None
     min_int = int(s_min) if isinstance(s_min, (int, float)) else None
     max_int = int(s_max) if isinstance(s_max, (int, float)) else None
     if min_int is not None and max_int is not None:
@@ -43,8 +43,10 @@ def _format_salary(salary: dict[str, Any] | None) -> tuple[str | None, int | Non
         text = f"SGD {min_int:,}+ / {s_type}"
     else:
         text = f"Up to SGD {max_int:,} / {s_type}"
-    monthly_min = min_int if str(s_type).lower().startswith("month") else None
-    return text, monthly_min
+    is_monthly = str(s_type).lower().startswith("month")
+    monthly_min = min_int if is_monthly else None
+    monthly_max = max_int if is_monthly else None
+    return text, monthly_min, monthly_max
 
 
 class MyCareersFutureSource:
@@ -106,7 +108,7 @@ class MyCareersFutureSource:
                 logger.debug("Could not fetch MCF detail for %s: %s", uuid, exc)
 
         description = html_to_text(raw_desc)
-        salary_text, salary_min = _format_salary(item.get("salary"))
+        salary_text, salary_min, salary_max = _format_salary(item.get("salary"))
         emp_types = item.get("employmentTypes") or []
         emp_str = (
             ", ".join(str(e.get("employmentType", "")) for e in emp_types if isinstance(e, dict))
@@ -142,6 +144,7 @@ class MyCareersFutureSource:
             apply_url=apply_url,
             salary_text=salary_text,
             salary_min_sgd=salary_min,
+            salary_max_sgd=salary_max,
             employment_type=emp_str,
             posted_at=posted_at,
             skills=skills,

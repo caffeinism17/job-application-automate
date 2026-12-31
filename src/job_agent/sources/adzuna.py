@@ -25,11 +25,11 @@ def _parse_iso(raw: str | None) -> datetime | None:
         return None
 
 
-def _format_salary(item: dict[str, Any], country: str) -> tuple[str | None, int | None]:
+def _format_salary(item: dict[str, Any], country: str) -> tuple[str | None, int | None, int | None]:
     s_min = item.get("salary_min")
     s_max = item.get("salary_max")
     if not isinstance(s_min, (int, float)) and not isinstance(s_max, (int, float)):
-        return None, None
+        return None, None, None
     currency = "SGD" if country.lower() == "sg" else ""
     prefix = f"{currency} " if currency else ""
     min_int = int(s_min) if isinstance(s_min, (int, float)) else None
@@ -43,7 +43,8 @@ def _format_salary(item: dict[str, Any], country: str) -> tuple[str | None, int 
     if item.get("salary_is_predicted"):
         text = f"{text} (est.)"
     monthly_min = int(min_int / 12) if (currency == "SGD" and min_int is not None) else None
-    return text, monthly_min
+    monthly_max = int(max_int / 12) if (currency == "SGD" and max_int is not None) else None
+    return text, monthly_min, monthly_max
 
 
 class AdzunaSource:
@@ -123,7 +124,7 @@ class AdzunaSource:
                             or default_loc
                         )
                         description = html_to_text(str(item.get("description") or ""))
-                        salary_text, salary_min = _format_salary(item, country)
+                        salary_text, salary_min, salary_max = _format_salary(item, country)
                         contract_type = str(item.get("contract_type") or "").strip() or None
 
                         postings.append(
@@ -138,6 +139,7 @@ class AdzunaSource:
                                 apply_url=str(item.get("redirect_url") or ""),
                                 salary_text=salary_text,
                                 salary_min_sgd=salary_min,
+                                salary_max_sgd=salary_max,
                                 employment_type=contract_type,
                                 posted_at=_parse_iso(item.get("created")),
                                 dedup_key=make_dedup_key(company, title),
